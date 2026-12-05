@@ -256,6 +256,7 @@ function attended(f) { return f.attending === "going" || f.attending === "went" 
 // AWAY points for buying the ticket — so an away game still counts if you pass it on.
 function scannedIn(f) { return f.attending === "went"; }
 function earnsLP(f) {
+  if (f.noLP) return false;   // went, but the club gave no points for it (e.g. a home-end ticket)
   if (f.venue === "H") return f.attending === "went";
   return f.attending === "went" || f.attending === "going" || f.attending === "sourced";
 }
@@ -412,6 +413,8 @@ function seasonReviewMD(list, season, settings) {
     if (j) {
       const who = j.solo ? "Solo" : (j.withWho ? `With ${j.withWho}` : "");
       if (who) L.push(`- ${who}`);
+      (j.pubs || []).filter((p) => p.name && (p.solo === true || (p.solo === false && p.withWho))).forEach((p) =>
+        L.push(`- ${p.name}: ${p.solo ? "solo" : `with ${p.withWho}`}`));
       if (j.body && j.body.trim()) L.push(`\n${j.body.trim()}`);
       if (j.matchFacts && j.matchFacts.trim()) L.push(`\n_What happened on the pitch:_ ${j.matchFacts.trim()}`);
       if (j.postNote && j.postNote.trim()) L.push(`\n${j.postNote.trim()}`);
@@ -694,6 +697,18 @@ export default function App() {
           changed = true;
         }
         // one-off: tracking "turned us around" starts with Spurs at home on 24 Oct 2026, who did.
+        // 5 Dec 2026: games where the points were zeroed by hand because the ticket didn't
+        // earn any (Brentford away, home end) now keep the game's worth and are marked noLP.
+        if (!st.noLP2627) {
+          fx = fx.map((f) => {
+            if (f.season !== "26-27" || f.venue !== "A" || f.lps !== 0 || f.noLP != null) return f;
+            if (!["went", "going", "sourced"].includes(f.attending)) return f;
+            const worth = lpDefault(f.venue, f.competition, f.opposition);
+            return worth > 0 ? { ...f, lps: worth, noLP: true } : f;
+          });
+          st = { ...st, noLP2627: true };
+          changed = true;
+        }
         if (!st.loyaltyPalace2627) {
           fx = fx.map((f) => (f.season === "26-27" && f.venue === "A" && /palace/i.test(f.opposition || "") && f.competition === "Premier League" && f.loyaltySale == null) ? { ...f, loyaltySale: true } : f);
           st = { ...st, loyaltyPalace2627: true };
@@ -725,7 +740,7 @@ export default function App() {
           lpTargets: {}, title: "EVERY OTHER SATURDAY", seedVersion: SEED_VERSION,
           lpStart: { "24-25": 47, "25-26": 47, "26-27": 0 },
           stCost: { "24-25": 810, "25-26": 880, "26-27": 880 },
-          batch1: {}, seasonPerf: { ...DEFAULT_PERF }, compFix1: true, lpScan2627: true, lpPolicy2627: true, tvPatch2627: true, groundSeed1: true, unsure2627: true,
+          batch1: {}, seasonPerf: { ...DEFAULT_PERF }, compFix1: true, lpScan2627: true, lpPolicy2627: true, tvPatch2627: true, groundSeed1: true, unsure2627: true, noLP2627: true,
           regularPubs: DEFAULT_PUBS, regularMates: DEFAULT_MATES,
           regularBeers: DEFAULT_BEERS, regularGroundBeers: DEFAULT_GROUND_BEERS,
         };
@@ -1471,7 +1486,7 @@ function FixtureRow({ f, onOpen, flash }) {
       <div className="fx-right">
         <div className="fx-score font-disp">{f.score || "·"}</div>
         <ResultPill r={f.result} />
-        {f.lps != null && <span className="lp-tag">{f.lps} LP</span>}
+        {f.lps != null && <span className={`lp-tag ${f.noLP ? "off" : ""}`}>{f.noLP ? "no LP" : `${f.lps} LP`}</span>}
         {f.lpRequired != null && <span className="need-tag">needs {f.lpRequired}</span>}
       </div>
     </button>
@@ -1507,6 +1522,7 @@ function JournalCard({ f, onOpen }) {
                 {p.ambience ? <span className="jr-rate"><Sparkles size={12} aria-label="Ambience" /> {p.ambience.toFixed(1)}</span> : null}
                 {p.special ? <span className="jr-rate gold"><Star size={12} fill="currentColor" aria-label="Special mention" /></span> : null}
               </span>
+              {p.solo === true ? <span className="jr-pubwho">· solo</span> : p.solo === false && p.withWho ? <span className="jr-pubwho">· with {p.withWho}</span> : null}
               {(p.beers || []).length > 0 && <span className="jr-pubbeers font-mono">{(p.beers || []).map((b) => `${b.qty}× ${b.name}`).join(", ")}</span>}
               {p.note && <div className="jr-pubnote">{p.note}</div>}
             </div>
@@ -2107,7 +2123,17 @@ function predictSale(list, f, base, model) {
   const homes = list.filter((g) => g.venue === "H" && g.attending === "going" && !g.result && g.date && g.date >= today && g.date < saleOn && g.lps);
   const homePts = homes.reduce((a, g) => a + g.lps, 0);
   // aways going on sale before then that you haven't bought: points if you do
-  const aways = list.filter((g) => g.venue === "A" && g.id !== f.id && !BOUGHT.includes(g.attending) && g.attending !== "cant" && g.lps && earnedOn(g) && earnedOn(g) >= today && earnedOn(g) < saleOn);
+  // aways going on sale before then that you haven't bought: points if you do. One whose sale
+  // date is only estimated stays in even if the estimate has passed (it may not be out yet);
+  // one with a logged sale date that's gone is gone (they sell out on the day).
+  const aways = list.filter((g) => {
+    if (g.venue !== "A" || g.id === f.id || BOUGHT.includes(g.attending) || g.attending === "cant" || !g.lps || g.noLP) return false;
+    if (!g.date || g.date < today) return false;
+    const on = earnedOn(g);
+    if (!on || on >= saleOn) return false;
+    if (g.saleDate) return g.saleDate >= today;
+    return on >= addDays(today, -14);   // an estimate that passed in the last fortnight may just be late
+  });
   const awayPts = aways.reduce((a, g) => a + g.lps, 0);
   const expected = firm + homePts;
   let cut = null, verdict = "unknown";
@@ -2116,9 +2142,11 @@ function predictSale(list, f, base, model) {
     const max = maxAvailableBefore(list, saleOn, base);
     cut = { mid: Math.round(r.mid * max), lo: Math.round(r.lo * max), hi: Math.round(r.hi * max), max, usesAlloc: r.usesAlloc };
     verdict = expected >= cut.hi ? "likely" : expected >= cut.lo ? "borderline" : (expected + awayPts >= cut.lo ? "needs" : "unlikely");
+    const all = expected + awayPts;
+    var withBuys = awayPts ? (all >= cut.hi ? "likely" : all >= cut.lo ? "borderline" : "unlikely") : null;
   }
   const smallerThanSeen = model && f.allocation > 0 && model.allocs.length && f.allocation < Math.min(...model.allocs) && !(cut && cut.usesAlloc);
-  return { saleOn, estimated, firm, homes, homePts, aways, awayPts, expected, cut, verdict, smallerThanSeen };
+  return { saleOn, estimated, firm, homes, homePts, aways, awayPts, expected, cut, verdict, withBuys: typeof withBuys === "undefined" ? null : withBuys, smallerThanSeen };
 }
 function todayISOStats() { return isoToday(); }
 
@@ -2163,7 +2191,12 @@ function LoyaltyPredictor({ list, upcoming, base, model, gameNo }) {
                   ); })()}
                   <div className="sale-d-row"><span>Your points banked by then</span><b>{p.firm}</b></div>
                   {p.homes.length > 0 && <div className="sale-d-row"><span>+ tap in at home v {p.homes.map((g) => g.opposition).join(", ")}</span><b>+{p.homePts} → {p.expected}</b></div>}
-                  {p.aways.length > 0 && <div className="sale-d-row"><span>+ if you buy away at {p.aways.map((g) => g.opposition).join(", ")}</span><b>+{p.awayPts} → {p.expected + p.awayPts}</b></div>}
+                  {p.aways.length > 0 && <div className="sale-d-row"><span>+ if you buy away at {p.aways.map((g) => `${g.opposition}${g.saleDate ? ` (on sale ${fmtDate(g.saleDate)})` : " (sale date guessed)"}`).join(", ")}</span><b>+{p.awayPts} → {p.expected + p.awayPts}</b></div>}
+                  {p.cut && p.withBuys && p.withBuys !== (p.verdict === "needs" ? "unlikely" : p.verdict) && (
+                    <div className={`sale-verdict ${p.withBuys === "likely" ? "ok" : p.withBuys === "borderline" ? "warn" : "no"}`}>
+                      {`Buying ${p.aways.length === 1 ? p.aways[0].opposition : "those"} moves you from ${({ likely: "looking good", borderline: "borderline", needs: "short", unlikely: "short" })[p.verdict]} to ${({ likely: "looking good", borderline: "borderline", unlikely: "still short" })[p.withBuys]} — as long as ${p.aways.length === 1 ? "it goes" : "they go"} on sale before ${f.opposition} does.`}
+                    </div>
+                  )}
                   {p.cut ? (
                     <>
                       <div className="sale-d-row"><span>Likely Batch 1 cut-off</span><b>{p.cut.lo}–{p.cut.hi} (best guess {p.cut.mid})</b></div>
@@ -2901,7 +2934,7 @@ function TagRow({ names = [], current = "", isOn, onPick, onSave, onRemove, clas
   );
 }
 
-function PubCard({ pub, index, onChange, onRemove, regulars = [], onAddRegular, onRemoveRegular, beerNames = [], onAddBeerName, onRemoveBeerName }) {
+function PubCard({ pub, index, onChange, onRemove, regulars = [], onAddRegular, onRemoveRegular, beerNames = [], onAddBeerName, onRemoveBeerName, mates = [], onAddMate, onRemoveMate }) {
   const [bn, setBn] = useState("");
   const [bp, setBp] = useState("");
   const beers = pub.beers || [];
@@ -2929,6 +2962,29 @@ function PubCard({ pub, index, onChange, onRemove, regulars = [], onAddRegular, 
         isOn={(r) => r.toLowerCase() === name.toLowerCase()}
         onPick={(r) => onChange({ name: r })}
         onSave={onAddRegular} onRemove={onRemoveRegular} />
+      <div className="pub-company">
+        <span className="lbl">Who with here</span>
+        <div className="seg full">
+          <button className={`seg-b ${pub.solo === true ? "on blue" : ""}`} onClick={() => onChange({ solo: pub.solo === true ? null : true })}>Solo</button>
+          <button className={`seg-b ${pub.solo === false ? "on blue" : ""}`} onClick={() => onChange({ solo: pub.solo === false ? null : false })}>With others</button>
+        </div>
+        {pub.solo === false && (() => {
+          const cur = (pub.withWho || "").split(",").map((x) => x.trim()).filter(Boolean);
+          const newOne = cur.find((x) => !mates.some((m) => m.toLowerCase() === x.toLowerCase()));
+          return (
+            <>
+              <TagRow names={mates} current={newOne || ""}
+                isOn={(m) => cur.some((x) => x.toLowerCase() === m.toLowerCase())}
+                onPick={(m) => {
+                  const on = cur.some((x) => x.toLowerCase() === m.toLowerCase());
+                  onChange({ withWho: (on ? cur.filter((x) => x.toLowerCase() !== m.toLowerCase()) : [...cur, m]).join(", ") });
+                }}
+                onSave={onAddMate} onRemove={onRemoveMate} />
+              <input className="inp" placeholder="Who's here?" value={pub.withWho || ""} onChange={(e) => onChange({ withWho: e.target.value })} aria-label={`Who was with you at ${name || "this pub"}`} />
+            </>
+          );
+        })()}
+      </div>
       <span className="lbl">Pints here</span>
       <TagRow names={beerNames} current={bn} className="beer-tags" onPick={setBn} onSave={onAddBeerName} onRemove={onRemoveBeerName} />
       <div className="beer-add">
@@ -3125,7 +3181,15 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
                   {!d.ticketTransferred && transfersUsed >= TRANSFER_LIMIT && <div className="sync-err" style={{ marginTop: 6 }}>You've already used all {TRANSFER_LIMIT} transfers this season.</div>}
                 </div>
               )}
-              <Field label={<span>Points earned <button className="auto-btn" onClick={autoLP}>auto</button></span>}>
+              {(BOUGHT.includes(d.attending) || d.noLP) && (
+                <div className="span2">
+                  <button className={`cup-toggle ${d.noLP ? "on" : ""}`} onClick={() => set({ noLP: !d.noLP })} role="checkbox" aria-checked={!!d.noLP}>
+                    <span className="cup-toggle-box">{d.noLP && <Check size={14} />}</span>
+                    <span className="cup-toggle-txt"><b>No loyalty points for me</b> — I was there, but not on a ticket that earned them (e.g. in the home end). The game still counts towards the most you could have had.</span>
+                  </button>
+                </div>
+              )}
+              <Field label={<span>Points the game is worth <button className="auto-btn" onClick={autoLP}>auto</button></span>}>
                 <input type="number" className="inp font-mono" value={d.lps ?? ""} onChange={(e) => set({ lps: e.target.value === "" ? null : Number(e.target.value) })} />
               </Field>
               {d.venue !== "H" && (
@@ -3156,7 +3220,7 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
             <div className="ed-sec-head"><Beer size={15} /> Pubs &amp; pints</div>
             <div className="ed-grid" style={{ marginBottom: 14 }}>
               <div className="span2">
-                <span className="lbl">Who with</span>
+                <span className="lbl">Who with <span className="fld-hint">for the day — set each pub below if it changed</span></span>
                 <div className="seg full">
                   <button className={`seg-b ${j.solo === true ? "on blue" : ""}`} onClick={() => setJ({ solo: true })}>Solo</button>
                   <button className={`seg-b ${j.solo === false ? "on blue" : ""}`} onClick={() => setJ({ solo: false })}>With others</button>
@@ -3186,7 +3250,7 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
               )}
             </div>
             {pubs.length === 0 && <div className="muted small" style={{ marginBottom: 10 }}>Add the first pub of the day — pints go in first.</div>}
-            {pubs.map((p, i) => <PubCard key={p.id} pub={p} index={i} regulars={regulars} onAddRegular={onAddRegular} onRemoveRegular={onRemoveRegular} beerNames={beerNames} onAddBeerName={onAddBeerName} onRemoveBeerName={onRemoveBeerName} onChange={(patch) => updatePub(p.id, patch)} onRemove={() => removePub(p.id)} />)}
+            {pubs.map((p, i) => <PubCard key={p.id} pub={p} index={i} regulars={regulars} mates={mates} onAddMate={onAddMate} onRemoveMate={onRemoveMate} onAddRegular={onAddRegular} onRemoveRegular={onRemoveRegular} beerNames={beerNames} onAddBeerName={onAddBeerName} onRemoveBeerName={onRemoveBeerName} onChange={(patch) => updatePub(p.id, patch)} onRemove={() => removePub(p.id)} />)}
             <button className="add-pub" onClick={addPub}><Plus size={16} /> Add pub</button>
 
             {/* The pre-match ponder sits with the pubs, because that's where you are when
