@@ -416,6 +416,7 @@ function seasonReviewMD(list, season, settings) {
       (j.pubs || []).filter((p) => p.name && (p.solo === true || (p.solo === false && p.withWho))).forEach((p) =>
         L.push(`- ${p.name}: ${p.solo ? "solo" : `with ${p.withWho}`}`));
       if (j.body && j.body.trim()) L.push(`\n${j.body.trim()}`);
+      if (j.groundNote && j.groundNote.trim()) L.push(`\n_Inside the ground:_ ${j.groundNote.trim()}`);
       if (j.matchFacts && j.matchFacts.trim()) L.push(`\n_What happened on the pitch:_ ${j.matchFacts.trim()}`);
       if (j.postNote && j.postNote.trim()) L.push(`\n${j.postNote.trim()}`);
       if (j.lifeNote && j.lifeNote.trim()) L.push(`\n_Life beyond the football:_ ${j.lifeNote.trim()}`);
@@ -1527,8 +1528,8 @@ function JournalCard({ f, onOpen }) {
               {p.note && <div className="jr-pubnote">{p.note}</div>}
             </div>
           ))}
-          {(f.groundBeers || []).length > 0 && (
-            <div className="jr-pubrow"><span className="jr-pubname">Inside the ground</span><span className="jr-pubbeers font-mono">{f.groundBeers.map((b) => `${b.qty}× ${b.name}`).join(", ")}</span></div>
+          {((f.groundBeers || []).length > 0 || (j.groundNote || "").trim()) && (
+            <div className="jr-pubrow"><span className="jr-pubname">Inside the ground</span>{(f.groundBeers || []).length > 0 && <span className="jr-pubbeers font-mono">{f.groundBeers.map((b) => `${b.qty}× ${b.name}`).join(", ")}</span>}{(j.groundNote || "").trim() && <div className="jr-pubnote">{j.groundNote.trim()}</div>}</div>
           )}
           {j.withWho && <div className="jr-with">With: {j.withWho}</div>}
           {j.body && <div className="jr-bodyfull">{j.body}</div>}
@@ -1549,7 +1550,7 @@ function JournalCard({ f, onOpen }) {
 }
 
 function MatchdayView({ list, onOpen }) {
-  const withEntries = list.filter((f) => f.journal && (f.journal.body || f.journal.title || f.journal.mood || f.journal.matchFacts || f.journal.lifeNote || (f.journal.pubs && f.journal.pubs.length)));
+  const withEntries = list.filter((f) => f.journal && (f.journal.body || f.journal.title || f.journal.mood || f.journal.matchFacts || f.journal.lifeNote || f.journal.groundNote || f.journal.postNote || (f.journal.pubs && f.journal.pubs.length)));
   const attendList = list.filter((f) => attended(f) && f.opposition);
   const byDateAsc = (a, b) => (a.date || "9999-99") < (b.date || "9999-99") ? -1 : 1;
   const next = attendList.filter((f) => !f.result).sort(byDateAsc)[0]
@@ -3048,6 +3049,7 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
   const [planOpen, setPlanOpen] = useState(!dayOf);
   const [gbn, setGbn] = useState("");
   const [gbp, setGbp] = useState("");
+  const [groundNoteOpen, setGroundNoteOpen] = useState(false);
   const j = d.journal || {};
   const pubs = (d.journal && d.journal.pubs) || [];
   const groundBeers = d.groundBeers || [];
@@ -3302,6 +3304,15 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
                   ))}
                   <div className="beer-tot font-mono">{groundBeers.reduce((a, b) => a + b.qty, 0)} pints · {money2(groundBeers.reduce((a, b) => a + b.price * b.qty, 0))}</div>
                 </div>
+              )}
+              {/* Usually nothing to say, so it stays shut — tap to add a bit of colour. */}
+              <button className={`gn-toggle ${groundNoteOpen ? "open" : ""}`} onClick={() => setGroundNoteOpen((o) => !o)} aria-expanded={groundNoteOpen}>
+                <NotebookPen size={14} />
+                <span className="gn-toggle-txt">{groundNoteOpen ? "Notes from the ground" : (j.groundNote || "").trim() ? (j.groundNote || "").trim() : "Add a note from the ground"}</span>
+                <ChevronDown size={16} className="gn-chev" />
+              </button>
+              {groundNoteOpen && (
+                <AutoTextarea className="pub-note" placeholder="In an hour early, concourse empty, watched the warm-up…" value={j.groundNote || ""} onChange={(e) => setJ({ groundNote: e.target.value })} aria-label="Notes from inside the ground" />
               )}
             </div>
 
