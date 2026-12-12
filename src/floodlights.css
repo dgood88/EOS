@@ -876,3 +876,13 @@ button.hero:active{transform:scale(.99);} button.hero{transition:transform .15s 
 .pub-company{display:flex;flex-direction:column;gap:6px;margin:2px 0 12px;}
 .jr-pubwho{font-size:12px;font-weight:600;color:var(--muted);margin-left:6px;}
 .sale-verdict.warn{background:rgba(242,166,90,.14);color:var(--orange);}
+
+/* match-day fold of the planning fields */
+.plan-fold{display:flex;align-items:center;gap:10px;width:100%;margin-top:14px;padding:12px 16px;min-height:52px;background:var(--card);border:1px solid var(--line-2);border-radius:18px;color:var(--ink);text-align:left;cursor:pointer;}
+.plan-fold-txt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;}
+.plan-fold-txt b{font-size:14px;font-weight:700;}
+.plan-fold-sum{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.plan-fold-chev{color:var(--muted);flex:none;transition:transform .2s;}
+.plan-fold.open{border-bottom-left-radius:6px;border-bottom-right-radius:6px;}
+.plan-fold.open .plan-fold-chev{transform:rotate(180deg);}
+.plan-fold + .ed-grid{margin-top:12px;}

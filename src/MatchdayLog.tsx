@@ -2033,6 +2033,8 @@ function salePatternFor(season) { return SALE_PATTERN.bySeason[season] || SALE_P
 const BOUGHT = ["going", "sourced", "went"];
 function addDays(iso, n) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
 function isoToday() { return new Date().toISOString().slice(0, 10); }
+// Today on the phone's own calendar (toISOString is UTC, which is a day out late at night in BST).
+function localToday() { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; }
 // When this away game's tickets went (or go) on general sale: logged, else estimated.
 function awaySaleDate(f) {
   if (f.saleDate) return f.saleDate;
@@ -3040,6 +3042,10 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
     }, 450);
     return () => clearTimeout(t);
   }, []);
+  // From match day on, the planning bits (attendance, tickets, points, TV...) fold away so
+  // the pubs and the write-up are straight under the scoreboard. One tap opens them.
+  const dayOf = !!fx.date && fx.date <= localToday();
+  const [planOpen, setPlanOpen] = useState(!dayOf);
   const [gbn, setGbn] = useState("");
   const [gbp, setGbp] = useState("");
   const j = d.journal || {};
@@ -3139,8 +3145,17 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
             </div>
           </div>
 
-          {/* CORE GRID */}
-          {!matchday && (
+          {/* CORE GRID — folded from match day on */}
+          {!matchday && dayOf && (
+            <button className={`plan-fold ${planOpen ? "open" : ""}`} onClick={() => setPlanOpen((o) => !o)} aria-expanded={planOpen}>
+              <span className="plan-fold-txt">
+                <b>Fixture details</b>
+                <span className="plan-fold-sum">{[attLabel(d.attending, !d.result), d.kickoff, d.noLP ? "no LP" : d.lps != null ? `${d.lps} LP` : null, d.myCost != null ? `£${d.myCost}` : null].filter(Boolean).join(" · ")}</span>
+              </span>
+              <ChevronDown size={18} className="plan-fold-chev" />
+            </button>
+          )}
+          {!matchday && planOpen && (
             <div className="ed-grid">
               <Field label="Date"><input type="date" className="inp font-mono" value={d.date || ""} onChange={(e) => set({ date: e.target.value, dateText: "" })} /></Field>
               <Field label="Competition">
@@ -3209,7 +3224,7 @@ function FixtureDetail({ fx, matchday, focus, transfersUsed = 0, onClose, onSave
             </div>
           )}
 
-          {d.date && (
+          {d.date && (!dayOf || planOpen) && !matchday && (
             <button className="cal-btn" onClick={() => shareOrSave(`chelsea-${(d.opposition || "fixture").toLowerCase().replace(/\s+/g, "-")}.ics`, makeICS([d]), "text/calendar")}>
               <CalendarPlus size={15} /> Add to calendar{!d.dateConfirmed ? " (provisional date)" : ""}
             </button>
