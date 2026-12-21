@@ -3,7 +3,12 @@ import {
   CalendarDays, NotebookPen, Beer, BarChart3, Trophy, Plus, X, Settings,
   Download, Upload, RotateCcw, MapPin, Search, ChevronDown, Check, Pencil, Feather,
   Filter, Star, Wine, Trash2, Tv, Clock, ArrowLeft, Sparkles, CalendarPlus, StarHalf,
-  Ticket, TrendingUp, TrendingDown, Equal, Building2, Target
+  Ticket, TrendingUp, TrendingDown, Equal, Building2, Target,
+  // milestone badges
+  Bird, Crown, Bus, Plane, Landmark, Armchair, Map, MountainSnow, Shield, ShieldCheck, Flame, Goal, Flag,
+  Swords, Skull, Hop, Wheat, Dice5, Sunrise, Moon, CandyCane, Stamp, Infinity as InfinityIcon, Banknote, Sun,
+  PiggyBank, Wallet, Coins, HandCoins, Vault, Gem, Users, Dog, Home as HomeIcon, Sofa, Signpost, Footprints,
+  Crosshair, Eye, Telescope, Megaphone, PenLine, BookOpen, Compass, Medal, GlassWater
 } from "lucide-react";
 import "./floodlights.css";
 import { syncConfigured, scheduleSync, syncNow, currentUser, signIn, verifyCode, signOut, getSyncStatus, onSyncStatus, pushConfigured, pushState, enablePush, disablePush, getNudgePrefs, setNudgePrefs, isInstalled, localNotify } from "./sync";
@@ -786,16 +791,20 @@ export default function App() {
   useEffect(() => {
     if (!loaded || !fixtures.length) return;
     const latest = [...new Set(fixtures.map((f) => f.season))].sort().pop();
-    const done = seasonMilestones(fixtures.filter((f) => f.season === latest), fixtures, latest).filter((m) => m.d);
-    const prev = (settingsRef.current.milestonesSeen || {})[latest];
+    const stNow = settingsRef.current;
+    const base = ((stNow.lpStart || {})[latest] || 0) + (((stNow.cupScheme || {})[latest]) ? 10 : 0);
+    const done = seasonMilestones(fixtures.filter((f) => f.season === latest), fixtures, latest, base).filter((m) => m.d);
+    // After an update adds milestones, the ones already earned are recorded quietly too.
+    const quiet = (stNow.msVersion || 1) < MS_VERSION;
+    const prev = quiet ? null : (stNow.milestonesSeen || {})[latest];
     const fresh = prev ? done.filter((m) => !prev.includes(m.k)) : [];
     if (prev && !fresh.length) return;
     const keys = prev ? [...prev, ...fresh.map((m) => m.k)] : done.map((m) => m.k);
-    setSettings((st) => ({ ...st, milestonesSeen: { ...(st.milestonesSeen || {}), [latest]: [...new Set([...(((st.milestonesSeen || {})[latest]) || []), ...keys])] } }));
+    setSettings((st) => ({ ...st, msVersion: MS_VERSION, milestonesSeen: { ...(st.milestonesSeen || {}), [latest]: [...new Set([...(((st.milestonesSeen || {})[latest]) || []), ...keys])] } }));
     fresh.forEach((m, i) => {
       const id = `${latest}-${m.k}`;
       setTimeout(() => {
-        setToasts((t) => [...t, { id, label: m.l }]);
+        setToasts((t) => [...t, { id, label: m.l, m }]);
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
       }, i * 900);
       if (settingsRef.current.notifyMilestones !== false) localNotify("Milestone unlocked", `${m.l} — ${String(latest).replace("-", "/")}`, `ms-${id}`);
@@ -934,7 +943,7 @@ export default function App() {
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <button key={t.id} className="toast" onClick={() => { setTab("wrapped"); setToasts((x) => x.filter((y) => y.id !== t.id)); }}>
-            <span className="toast-ic" aria-hidden><Trophy size={18} /></span>
+            {t.m ? <MsBadge m={{ ...t.m, d: true }} size={40} /> : <span className="toast-ic" aria-hidden><Trophy size={18} /></span>}
             <span className="toast-txt"><span>Milestone unlocked</span><b>{t.label}</b></span>
           </button>
         ))}
@@ -2495,82 +2504,210 @@ function Predictor({ season, list, settings, setSettings, inProgress, perf }) {
 /* Milestones for a season. "headline" are the original eight, shown as before; the rest
    sit in the collapsible "More milestones". Keys are stable — they're what the
    "you just hit one" check remembers, so never rename a key. */
-const MS_GROUPS = ["Games", "Results", "Pubs & pints", "Calls & write-ups", "All-time"];
+const MS_GROUPS = ["Pubs & pints", "Games", "Results", "Calls & write-ups", "Tickets", "All-time"];
 const LONDON_CLUBS = /arsenal|spurs|tottenham|west ham|fulham|crystal palace|palace|brentford|qpr|queens park|millwall|charlton|leyton orient|afc wimbledon/i;
 const BIG_TEAMS = /arsenal|man utd|manchester utd|man united|manchester united|liverpool|man city|manchester city/i;
-function seasonMilestones(list, allFixtures, season) {
+// Each milestone: key (never rename — milestonesSeen stores them), label, done, group, and a
+// badge — b: an icon or a short number, sh: the badge shape — plus optional progress [now, target].
+// Bump MS_VERSION whenever milestones are added, so ones already earned go in quietly.
+const MS_VERSION = 2;
+const NORTH_CLUBS = /man city|manchester city|man utd|manchester utd|man united|manchester united|liverpool|everton|newcastle|sunderland|leeds|hull|burnley|blackburn|bolton|wigan|middlesbrough|sheffield|bradford|huddersfield|barnsley|preston|blackpool|rotherham|doncaster|carlisle/i;
+function seasonMilestones(list, allFixtures, season, lpBase = 0) {
   const byDate = (a, b) => ((a.date || "") < (b.date || "") ? -1 : 1);
   const seen = list.filter((f) => f.result && scannedIn(f)).sort(byDate);   // "Was there" + a result
   const comp = seen.filter(countsToRecord);
   const wins = seen.filter((f) => f.result === "W");
   const beers = list.flatMap((f) => fxBeers(f).map((b) => ({ ...b, fx: f })));
   const pints = beers.reduce((a, b) => a + (b.qty || 0), 0);
+  const spend = beers.reduce((a, b) => a + (b.price || 0) * (b.qty || 0), 0);
   const pintsIn = (f) => fxBeers(f).reduce((a, b) => a + (b.qty || 0), 0);
   const norm = (o) => String(o || "").replace(/\s*\(.*?\)|\bcup\b|final|semi|replay/gi, "").trim().toLowerCase();
+  const key = (x) => String(x || "").trim().toLowerCase();
   const awayGrounds = new Set(seen.filter((f) => f.venue === "A").map((f) => f.opposition)).size;
+  const pintDays = list.filter((f) => pintsIn(f) > 0);
+  const weekday = (f) => (f.date ? new Date(f.date + "T12:00:00").getDay() : -1);
 
   // longest runs in person, in date order
   let bestUnb = 0, bestW = 0, unb = 0, w = 0;
   comp.forEach((f) => { unb = f.result === "L" ? 0 : unb + 1; w = f.result === "W" ? w + 1 : 0; bestUnb = Math.max(bestUnb, unb); bestW = Math.max(bestW, w); });
+
+  // pubs: how many, and the most-visited one
+  const pubVisits = {};
+  list.forEach((f) => {
+    const here = new Set(((f.journal && f.journal.pubs) || []).map((p) => key(p.name)).filter(Boolean));
+    fxBeers(f).filter((b) => !b.ground && key(b.pub)).forEach((b) => here.add(key(b.pub)));
+    here.forEach((n) => (pubVisits[n] = (pubVisits[n] || 0) + 1));
+  });
+  const pubCount = Object.keys(pubVisits).length;
+  const topPubVisits = Math.max(0, ...Object.values(pubVisits));
+  const crawl = list.some((f) => new Set(((f.journal && f.journal.pubs) || []).map((p) => key(p.name)).filter(Boolean)).size >= 3);
+
+  // beers: how many kinds, and your usual
+  const byBeer = {};
+  beers.forEach((b) => { const n = String(b.name || "").trim(); if (n) byBeer[n.toLowerCase()] = { name: byBeer[n.toLowerCase()] ? byBeer[n.toLowerCase()].name : n, q: ((byBeer[n.toLowerCase()] || {}).q || 0) + (b.qty || 0) }; });
+  const beerKinds = Object.keys(byBeer).length;
+  const usual = Object.values(byBeer).sort((a, b) => b.q - a.q)[0] || null;
+  const usualQ = usual ? usual.q : 0;
+  const usualLabel = (n) => !usual ? `${n} of your usual` : /guinness/i.test(usual.name) ? `${n} Guinnesses` : `${n} × ${usual.name}`;
+
+  // inside the ground: which grounds, and the run of games with a pint in there
+  const groundKey = (f) => (f.venue === "H" ? "stamford bridge" : `${f.venue}:${norm(f.opposition)}:${f.competition || ""}`);
+  const pintGrounds = new Set(list.filter((f) => (f.groundBeers || []).some((b) => (b.qty || 0) > 0)).map(groundKey)).size;
+  let barRun = 0, barBest = 0;
+  seen.forEach((f) => { barRun = (f.groundBeers || []).some((b) => (b.qty || 0) > 0) ? barRun + 1 : 0; barBest = Math.max(barBest, barRun); });
+
+  // company
+  const mates = new Set();
+  const addMates = (s) => String(s || "").split(",").map(key).filter(Boolean).forEach((m) => mates.add(m));
+  list.forEach((f) => { const j = f.journal || {}; if (j.solo === false) addMates(j.withWho); (j.pubs || []).forEach((p) => p.solo === false && addMates(p.withWho)); });
+  const soloDays = seen.filter((f) => f.journal && f.journal.solo === true).length;
+
+  const prices = beers.filter((b) => b.price > 0).map((b) => b.price);
+  const bestPint = Math.max(0, ...list.flatMap((f) => ((f.journal && f.journal.pubs) || []).map((p) => p.pint || 0)));
+  const goalsSeen = comp.reduce((a, f) => a + (chelseaGoals(f) || 0), 0);
+  const cleanSheets = comp.filter((f) => { const p = parseScore(f.score); return p && p[1] === 0; }).length;
+  const ko = (f) => /^\d{1,2}:\d{2}/.test(f.kickoff || "") ? f.kickoff.slice(0, 5).padStart(5, "0") : "";
+  const koSlots = new Set(seen.map(ko).filter(Boolean).map((k) => (k <= "13:00" ? "early" : k < "16:00" ? "three" : k < "19:00" ? "tea" : "night"))).size;
+  const revenge = wins.some((wf) => seen.some((lf) => lf.result === "L" && lf.date < wf.date && norm(lf.opposition) === norm(wf.opposition)));
 
   const pubNames = new Set(beers.filter((b) => !b.ground).map((b) => String(b.pub || "").trim().toLowerCase()).filter(Boolean));
   list.forEach((f) => ((f.journal && f.journal.pubs) || []).forEach((p) => { const n = String(p.name || "").trim().toLowerCase(); if (n) pubNames.add(n); }));
   const beerNames = new Set(beers.map((b) => String(b.name || "").trim().toLowerCase()).filter(Boolean));
   const preds = list.filter((f) => f.prediction && f.result && parseScore(f.prediction));
   const called = preds.filter((f) => autoResult(f.prediction) === f.result).length;
-  const spotOn = preds.some((f) => f.prediction.replace(/\s/g, "") === String(f.score || "").replace(/\s/g, "").replace(/\(.*$/, ""));
+  const spotOnN = preds.filter((f) => f.prediction.replace(/\s/g, "") === String(f.score || "").replace(/\s/g, "").replace(/\(.*$/, "")).length;
   const writtenUp = seen.filter(fxDone).length;
+
+  // loyalty sales you bought on your own points and had enough for
+  const batch1 = list.filter((f) => isLoyaltySale(f) && hasCutoff(f) && (f.attending === "going" || f.attending === "went") && !f.noLP).filter((f) => {
+    const pts = f.lpAtSale != null && f.lpAtSale !== "" ? Number(f.lpAtSale) : pointsBefore(list, f.saleDate || awaySaleDate(f) || f.date, lpBase);
+    return pts >= Number(f.lpRequired);
+  }).length;
 
   // all-time: games seen across every season up to and including this one
   const upTo = allFixtures.filter((f) => f.season <= season && f.result && scannedIn(f));
+  const pintsAllTime = allFixtures.filter((f) => f.season <= season).reduce((a, f) => a + pintsIn(f), 0);
   const earlierAway = new Set(allFixtures.filter((f) => f.season < season && scannedIn(f) && f.venue === "A").map((f) => norm(f.opposition)));
   const newGround = seen.some((f) => f.venue === "A" && norm(f.opposition) && !earlierAway.has(norm(f.opposition)));
 
-  const M = (k, l, d, group) => ({ k, l, d: !!d, group });
+  const M = (k, l, d, group, b, sh, prog) => ({ k, l, d: !!d, group, b, sh, prog: prog && !d ? prog : null });
+  const P = (now, target) => [Math.min(now, target), target];
   return [
-    M("first10", "First 10★ day", list.some((f) => f.rating >= 10), "headline"),
-    M("p25", "25 pints", pints >= 25, "headline"),
-    M("p50", "50 pints", pints >= 50, "headline"),
-    M("p75", "75 pints", pints >= 75, "headline"),
-    M("p100", "100 pints", pints >= 100, "headline"),
-    M("away5", "5 away grounds", awayGrounds >= 5, "headline"),
-    M("spurs", "Beat Spurs", wins.some((f) => /spurs|tottenham/i.test(f.opposition)), "headline"),
-    M("big", "Beat a big team", wins.some((f) => BIG_TEAMS.test(f.opposition)), "headline"),
+    // the headline eight
+    M("p100", "100 pints", pints >= 100, "headline", "100", "mat", P(pints, 100)),
+    M("p150", "150 pints", pints >= 150, "headline", "150", "mat", P(pints, 150)),
+    M("p200", "200 pints", pints >= 200, "headline", "200", "mat", P(pints, 200)),
+    M("usual100", usualLabel(100), usualQ >= 100, "headline", GlassWater, "mat", P(usualQ, 100)),
+    M("first10", "First 10★ day", list.some((f) => f.rating >= 10), "headline", Sparkles, "rosette"),
+    M("away5", "5 away grounds", awayGrounds >= 5, "headline", MapPin, "shield", P(awayGrounds, 5)),
+    M("spurs", "Beat Spurs", wins.some((f) => /spurs|tottenham/i.test(f.opposition)), "headline", Bird, "rosette"),
+    M("big", "Beat a big team", wins.some((f) => BIG_TEAMS.test(f.opposition)), "headline", Crown, "rosette"),
 
-    M("g10", "10 games seen", seen.length >= 10, "Games"),
-    M("g20", "20 games seen", seen.length >= 20, "Games"),
-    M("g30", "30 games seen", seen.length >= 30, "Games"),
-    M("firstAway", "First away day", seen.some((f) => f.venue === "A"), "Games"),
-    M("euroAway", "European away day", seen.some((f) => f.venue === "A" && f.competition === "Europe"), "Games"),
-    M("neutral", "Wembley / neutral day", seen.some((f) => f.venue === "N"), "Games"),
-    M("cupTie", "A cup tie", seen.some((f) => f.competition === "FA Cup" || f.competition === "League Cup"), "Games"),
-    M("seat13", "Seat used 13 times", list.filter(seatUsed).length >= 13, "Games"),
+    M("g10", "10 games seen", seen.length >= 10, "Games", "10", "shield", P(seen.length, 10)),
+    M("g20", "20 games seen", seen.length >= 20, "Games", "20", "shield", P(seen.length, 20)),
+    M("g30", "30 games seen", seen.length >= 30, "Games", "30", "shield", P(seen.length, 30)),
+    M("g40", "40 games seen", seen.length >= 40, "Games", "40", "shield", P(seen.length, 40)),
+    M("firstAway", "First away day", seen.some((f) => f.venue === "A"), "Games", Bus, "shield"),
+    M("away10", "10 away grounds", awayGrounds >= 10, "Games", Map, "shield", P(awayGrounds, 10)),
+    M("north", "Up north", seen.some((f) => f.venue === "A" && NORTH_CLUBS.test(f.opposition || "")), "Games", MountainSnow, "shield"),
+    M("euroAway", "European away day", seen.some((f) => f.venue === "A" && f.competition === "Europe"), "Games", Plane, "shield"),
+    M("neutral", "Wembley / neutral day", seen.some((f) => f.venue === "N"), "Games", Landmark, "shield"),
+    M("cupTie", "A cup tie", seen.some((f) => f.competition === "FA Cup" || f.competition === "League Cup"), "Games", Trophy, "shield"),
+    M("koSet", "Every kick-off slot", koSlots >= 4, "Games", Clock, "shield", P(koSlots, 4)),
+    M("seat13", "Seat used 13 times", list.filter(seatUsed).length >= 13, "Games", Armchair, "shield", P(list.filter(seatUsed).length, 13)),
+    M("lone5", "Lone wolf: 5 solo days", soloDays >= 5, "Games", Dog, "shield", P(soloDays, 5)),
 
-    M("unb5", "5 unbeaten in person", bestUnb >= 5, "Results"),
-    M("w3", "3 wins on the bounce", bestW >= 3, "Results"),
-    M("cleanSheet", "A clean sheet", comp.some((f) => { const p = parseScore(f.score); return p && p[1] === 0; }), "Results"),
-    M("goals4", "4+ goals in a game", seen.some((f) => (chelseaGoals(f) || 0) >= 4), "Results"),
-    M("awayWin", "An away win", wins.some((f) => f.venue === "A"), "Results"),
-    M("derby", "London derby win", wins.some((f) => LONDON_CLUBS.test(f.opposition || "")), "Results"),
+    M("unb5", "5 unbeaten in person", bestUnb >= 5, "Results", Shield, "rosette", P(bestUnb, 5)),
+    M("unb10", "10 unbeaten in person", bestUnb >= 10, "Results", ShieldCheck, "rosette", P(bestUnb, 10)),
+    M("w3", "3 wins on the bounce", bestW >= 3, "Results", Flame, "rosette", P(bestW, 3)),
+    M("w5", "5 wins on the bounce", bestW >= 5, "Results", Flame, "rosette", P(bestW, 5)),
+    M("cleanSheet", "A clean sheet", cleanSheets >= 1, "Results", Shield, "rosette"),
+    M("cs5", "5 clean sheets", cleanSheets >= 5, "Results", ShieldCheck, "rosette", P(cleanSheets, 5)),
+    M("goals4", "4+ goals in a game", seen.some((f) => (chelseaGoals(f) || 0) >= 4), "Results", Goal, "rosette"),
+    M("gs25", "25 goals seen", goalsSeen >= 25, "Results", "25", "rosette", P(goalsSeen, 25)),
+    M("gs50", "50 goals seen", goalsSeen >= 50, "Results", "50", "rosette", P(goalsSeen, 50)),
+    M("gs75", "75 goals seen", goalsSeen >= 75, "Results", "75", "rosette", P(goalsSeen, 75)),
+    M("awayWin", "An away win", wins.some((f) => f.venue === "A"), "Results", Flag, "rosette"),
+    M("derby", "London derby win", wins.some((f) => LONDON_CLUBS.test(f.opposition || "")), "Results", Swords, "rosette"),
+    M("revenge", "Revenge served", revenge, "Results", Skull, "rosette"),
+    M("taWin", "Turned around, still won", seen.some((f) => f.venue === "H" && f.turnedAround === true && f.result === "W"), "Results", RotateCcw, "rosette"),
 
-    M("pubs10", "10 different pubs", pubNames.size >= 10, "Pubs & pints"),
-    M("beers5", "5 different pints", beerNames.size >= 5, "Pubs & pints"),
-    M("session", "A 5-pint day", list.some((f) => pintsIn(f) >= 5), "Pubs & pints"),
-    M("groundPint", "Pint inside a ground", beers.some((b) => b.ground), "Pubs & pints"),
-    M("dear", "An £8 pint", beers.some((b) => (b.price || 0) >= 8), "Pubs & pints"),
+    M("p25", "25 pints", pints >= 25, "Pubs & pints", "25", "mat", P(pints, 25)),
+    M("p50", "50 pints", pints >= 50, "Pubs & pints", "50", "mat", P(pints, 50)),
+    M("p75", "75 pints", pints >= 75, "Pubs & pints", "75", "mat", P(pints, 75)),
+    M("usual25", usualLabel(25), usualQ >= 25, "Pubs & pints", GlassWater, "mat", P(usualQ, 25)),
+    M("usual50", usualLabel(50), usualQ >= 50, "Pubs & pints", GlassWater, "mat", P(usualQ, 50)),
+    M("pubs10", "10 different pubs", pubNames.size >= 10, "Pubs & pints", Signpost, "mat", P(pubNames.size, 10)),
+    M("pubs20", "20 different pubs", pubCount >= 20, "Pubs & pints", Map, "mat", P(pubCount, 20)),
+    M("local5", "Found your local", topPubVisits >= 5, "Pubs & pints", HomeIcon, "mat", P(topPubVisits, 5)),
+    M("local10", "Part of the furniture", topPubVisits >= 10, "Pubs & pints", Sofa, "mat", P(topPubVisits, 10)),
+    M("crawl", "The crawl: 3 pubs, 1 day", crawl, "Pubs & pints", Footprints, "mat"),
+    M("beers5", "5 different pints", beerNames.size >= 5, "Pubs & pints", Hop, "mat", P(beerNames.size, 5)),
+    M("beers10", "10 different pints", beerKinds >= 10, "Pubs & pints", Hop, "mat", P(beerKinds, 10)),
+    M("beers15", "15 different pints", beerKinds >= 15, "Pubs & pints", Wheat, "mat", P(beerKinds, 15)),
+    M("session", "A 5-pint day", list.some((f) => pintsIn(f) >= 5), "Pubs & pints", Dice5, "mat"),
+    M("session6", "A 6-pint day", list.some((f) => pintsIn(f) >= 6), "Pubs & pints", Beer, "mat"),
+    M("breakfast", "Breakfast pint", pintDays.some((f) => ko(f) && ko(f) <= "12:30"), "Pubs & pints", Sunrise, "mat"),
+    M("schoolNight", "School night", pintDays.some((f) => weekday(f) >= 1 && weekday(f) <= 4), "Pubs & pints", Moon, "mat"),
+    M("festive", "Festive pint", pintDays.some((f) => (f.date || "").slice(5) >= "12-24" || (f.date || "").slice(5) <= "01-01"), "Pubs & pints", CandyCane, "mat"),
+    M("groundPint", "Pint inside a ground", beers.some((b) => b.ground), "Pubs & pints", Building2, "mat"),
+    M("grounds3", "Pints in 3 grounds", pintGrounds >= 3, "Pubs & pints", Stamp, "mat", P(pintGrounds, 3)),
+    M("grounds5", "Pints in 5 grounds", pintGrounds >= 5, "Pubs & pints", Stamp, "mat", P(pintGrounds, 5)),
+    M("bar20", "Ever-present at the bar", barBest >= 20, "Pubs & pints", InfinityIcon, "mat", P(barBest, 20)),
+    M("fiver", "Under a fiver", prices.some((x) => x < 5), "Pubs & pints", PiggyBank, "mat"),
+    M("dear", "An £8 pint", beers.some((b) => (b.price || 0) >= 8), "Pubs & pints", Banknote, "mat"),
+    M("dear9", "Daylight robbery: a £9 pint", beers.some((b) => (b.price || 0) >= 9), "Pubs & pints", Sun, "mat"),
+    M("spend100", "£100 on pints", spend >= 100, "Pubs & pints", Wallet, "mat", P(Math.round(spend), 100)),
+    M("spend250", "£250 on pints", spend >= 250, "Pubs & pints", Coins, "mat", P(Math.round(spend), 250)),
+    M("spend500", "£500 on pints", spend >= 500, "Pubs & pints", HandCoins, "mat", P(Math.round(spend), 500)),
+    M("spend1000", "The grand: £1,000 on pints", spend >= 1000, "Pubs & pints", Vault, "mat", P(Math.round(spend), 1000)),
+    M("pint10", "A 10/10 pint", bestPint >= 10, "Pubs & pints", Gem, "mat"),
+    M("buddies5", "Drinking buddies: 5 mates", mates.size >= 5, "Pubs & pints", Users, "mat", P(mates.size, 5)),
 
-    M("spotOn", "Spot-on scoreline call", spotOn, "Calls & write-ups"),
-    M("calls5", "5 results called", called >= 5, "Calls & write-ups"),
-    M("wu5", "5 games written up", writtenUp >= 5, "Calls & write-ups"),
-    M("wuAll", "Every game written up", seen.length >= 5 && writtenUp === seen.length, "Calls & write-ups"),
+    M("spotOn", "Spot-on scoreline call", spotOnN >= 1, "Calls & write-ups", Target, "stub"),
+    M("spot3", "3 spot-on scorelines", spotOnN >= 3, "Calls & write-ups", Crosshair, "stub", P(spotOnN, 3)),
+    M("calls5", "5 results called", called >= 5, "Calls & write-ups", Eye, "stub", P(called, 5)),
+    M("calls10", "10 results called", called >= 10, "Calls & write-ups", Telescope, "stub", P(called, 10)),
+    M("everyCall", "Every call in", comp.length >= 5 && comp.every((f) => f.prediction), "Calls & write-ups", Megaphone, "stub"),
+    M("wu5", "5 games written up", writtenUp >= 5, "Calls & write-ups", PenLine, "stub", P(writtenUp, 5)),
+    M("wuAll", "Every game written up", seen.length >= 5 && writtenUp === seen.length, "Calls & write-ups", BookOpen, "stub"),
 
-    M("c50", "50 games, all-time", upTo.length >= 50, "All-time"),
-    M("c100", "100 games, all-time", upTo.length >= 100, "All-time"),
-    M("newGround", "A new away ground", newGround, "All-time"),
+    M("batch1", "Made Batch 1", batch1 >= 1, "Tickets", Ticket, "stub"),
+    M("batch3", "Batch 1, three times", batch1 >= 3, "Tickets", Medal, "stub", P(batch1, 3)),
+
+    M("c50", "50 games, all-time", upTo.length >= 50, "All-time", "50", "hex", P(upTo.length, 50)),
+    M("c100", "100 games, all-time", upTo.length >= 100, "All-time", "100", "hex", P(upTo.length, 100)),
+    M("c150", "150 games, all-time", upTo.length >= 150, "All-time", "150", "hex", P(upTo.length, 150)),
+    M("c200", "200 games, all-time", upTo.length >= 200, "All-time", "200", "hex", P(upTo.length, 200)),
+    M("pa250", "250 pints, all-time", pintsAllTime >= 250, "All-time", Beer, "hex", P(pintsAllTime, 250)),
+    M("pa500", "500 pints, all-time", pintsAllTime >= 500, "All-time", Beer, "hex", P(pintsAllTime, 500)),
+    M("newGround", "A new away ground", newGround, "All-time", Compass, "hex"),
   ];
 }
 
-function SeasonSoFar({ list, allFixtures, season }) {
+// A little badge for a milestone: an icon (or a number) on a shape that says which family it's from.
+function MsBadge({ m, size = 30 }) {
+  const Ic = m.b;
+  const isText = typeof m.b === "string";
+  return (
+    <span className={`msb msb-${m.sh || "mat"} ${m.d ? "on" : ""}`} style={{ width: size, height: size }} aria-hidden>
+      {isText ? <span className="msb-n" style={{ fontSize: Math.round(size * (m.b.length > 2 ? 0.37 : 0.47)) }}>{m.b}</span> : Ic ? <Ic size={Math.round(size * 0.5)} strokeWidth={2.2} /> : <Star size={Math.round(size * 0.5)} />}
+    </span>
+  );
+}
+function MsTile({ m }) {
+  return (
+    <div className={`ms ${m.d ? "done" : ""}`}>
+      <MsBadge m={m} />
+      <span className="ms-txt">
+        <span className="ms-l">{m.l}</span>
+        {m.prog && <span className="ms-p">{m.prog[0]}/{m.prog[1]}</span>}
+      </span>
+    </div>
+  );
+}
+
+function SeasonSoFar({ list, allFixtures, season, lpBase = 0 }) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const todayISO = today.toISOString().slice(0, 10);
   const real = list.filter((f) => f.opposition);
@@ -2606,7 +2743,7 @@ function SeasonSoFar({ list, allFixtures, season }) {
   const projBeer = Math.round(beerSpend * factor);
   const showProj = attendedPlayed >= 2 && plannedAttend > attendedPlayed;
 
-  const allMs = seasonMilestones(list, allFixtures, season);
+  const allMs = seasonMilestones(list, allFixtures, season, lpBase);
   const ms = allMs.filter((m) => m.group === "headline");
   const more = allMs.filter((m) => m.group !== "headline");
   const [showMore, setShowMore] = useState(false);
@@ -2661,7 +2798,7 @@ function SeasonSoFar({ list, allFixtures, season }) {
       )}
 
       <div className="ssf-ms">
-        {ms.map((m, i) => <div key={i} className={`ms ${m.d ? "done" : ""}`}>{m.d ? <Check size={13} /> : <Star size={13} />} {m.l}</div>)}
+        {ms.map((m) => <MsTile key={m.k} m={m} />)}
       </div>
       <button className="ms-more" onClick={() => setShowMore((o) => !o)} aria-expanded={showMore}>
         <span>More milestones</span>
@@ -2674,7 +2811,7 @@ function SeasonSoFar({ list, allFixtures, season }) {
             <div key={g} className="ms-group">
               <div className="ms-group-h">{g}</div>
               <div className="ssf-ms">
-                {more.filter((m) => m.group === g).map((m) => <div key={m.k} className={`ms ${m.d ? "done" : ""}`}>{m.d ? <Check size={13} /> : <Star size={13} />} {m.l}</div>)}
+                {more.filter((m) => m.group === g).map((m) => <MsTile key={m.k} m={m} />)}
               </div>
             </div>
           ))}
@@ -2757,7 +2894,7 @@ function WrappedView({ list, season, settings, setSettings, inProgress, allFixtu
 
       <Predictor season={season} list={list} settings={settings} setSettings={setSettings} inProgress={inProgress} perf={perf} />
 
-      {inProgress && <SeasonSoFar list={list} allFixtures={allFixtures} season={season} />}
+      {inProgress && <SeasonSoFar list={list} allFixtures={allFixtures} season={season} lpBase={((settings.lpStart || {})[season] || 0) + (((settings.cupScheme || {})[season]) ? 10 : 0)} />}
 
       <div className="wr-grid">
         <WrCard k={went.length} l="Games you were at" />

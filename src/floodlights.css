@@ -573,8 +573,34 @@ button.hero:active{transform:scale(.99);} button.hero{transition:transform .15s 
 .ssf-proj-row{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--ink-2);}
 .ssf-proj-row b{font-family:var(--disp);font-size:24px;font-weight:900;color:var(--ink);}
 .ssf-ms{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px;}
-.ms{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;background:rgba(6,14,32,.5);border-radius:10px;padding:9px 10px;color:var(--faint);}
+.ms{display:flex;align-items:center;gap:9px;font-size:12px;font-weight:600;line-height:1.25;background:rgba(6,14,32,.5);border-radius:12px;padding:8px 10px 8px 8px;color:var(--muted);min-height:48px;}
 .ms.done{background:var(--gold-soft);color:var(--gold);}
+.ms-txt{display:flex;flex-direction:column;gap:2px;min-width:0;}
+.ms-p{font-size:11px;font-weight:600;color:var(--faint);font-variant-numeric:tabular-nums;}
+
+/* milestone badges: the shape says the family, the icon says the deed */
+.msb{position:relative;flex:none;display:grid;place-items:center;color:var(--faint);}
+.msb::before,.msb::after{content:"";position:absolute;}
+.msb::before{inset:0;background:var(--line-2);}
+.msb::after{inset:2px;background:#0a1630;}
+.msb > *{position:relative;z-index:1;}
+.msb.on{color:#0b1838;}
+.msb.on::before{background:linear-gradient(160deg,#fff1b8,#c9971e);}
+.msb.on::after{background:radial-gradient(circle at 35% 28%,#ffe48a,var(--gold) 55%,#d9a62a);}
+.msb-n{font-family:var(--disp);font-weight:900;font-size:14px;letter-spacing:-.02em;line-height:1;}
+.msb-n.sm{font-size:11px;}
+/* beer mat */
+.msb-mat::before,.msb-mat::after{border-radius:50%;}
+.msb-mat.on::after{box-shadow:inset 0 0 0 2px rgba(11,24,56,.22);}
+/* shield */
+.msb-shield::before,.msb-shield::after{clip-path:polygon(50% 0,100% 13%,100% 52%,84% 79%,50% 100%,16% 79%,0 52%,0 13%);}
+/* rosette */
+.msb-rosette::before,.msb-rosette::after{clip-path:polygon(50% 0,62% 12%,79% 8%,83% 25%,100% 31%,92% 47%,100% 63%,84% 70%,80% 88%,62% 85%,50% 100%,38% 85%,20% 88%,16% 70%,0 63%,8% 47%,0 31%,17% 25%,21% 8%,38% 12%);}
+/* ticket stub */
+.msb-stub::before,.msb-stub::after{border-radius:5px;-webkit-mask:radial-gradient(circle at 0 50%,transparent 4px,#000 4.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 4px,#000 4.5px) right/51% 100% no-repeat;mask:radial-gradient(circle at 0 50%,transparent 4px,#000 4.5px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 4px,#000 4.5px) right/51% 100% no-repeat;}
+/* hexagon */
+.msb-hex::before,.msb-hex::after{clip-path:polygon(25% 4%,75% 4%,100% 50%,75% 96%,25% 96%,0 50%);}
+.toast .msb{margin:-1px 0;}
 .ssf-pace{margin-top:14px;font-size:13px;text-align:center;color:var(--ink-2);font-style:italic;border-top:1px solid var(--line-2);padding-top:12px;}
 
 /* predictor */
