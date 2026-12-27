@@ -11,6 +11,7 @@ import {
   Crosshair, Eye, Telescope, Megaphone, PenLine, BookOpen, Compass, Medal, GlassWater
 } from "lucide-react";
 import "./floodlights.css";
+import { WrapPlayer } from "./wrap";
 import { syncConfigured, scheduleSync, syncNow, currentUser, signIn, verifyCode, signOut, getSyncStatus, onSyncStatus, pushConfigured, pushState, enablePush, disablePush, getNudgePrefs, setNudgePrefs, isInstalled, localNotify } from "./sync";
 
 /* ============================== SEED DATA ============================== */
@@ -622,6 +623,24 @@ export default function App() {
   const [savedFlash, setSavedFlash] = useState(false);
   const saveTimer = useRef(null);
 
+  // wraps: which exist, which are in their 3-day window, and the one being watched
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(t); }, []);
+  const periods = useMemo(() => wrapPeriods(fixtures, now), [fixtures, now]);
+  const [wrapOpen, setWrapOpen] = useState(null);   // the built wrap
+  const openWrap = async (p) => {
+    const photos = await photosAll();
+    setWrapOpen(buildWrap(p, fixtures, settings, photos));
+    setSettings((st) => ({ ...st, wrapsShown: { ...(st.wrapsShown || {}), [p.key]: true } }));
+  };
+  const liveWrap = periods.filter((p) => p.inWindow).sort((a, b) => (a.kind === "season" ? -1 : 1))[0] || null;
+  // first open inside a wrap's window: play it straight away (once)
+  useEffect(() => {
+    if (!loaded || !liveWrap || wrapOpen) return;
+    if ((settings.wrapsShown || {})[liveWrap.key]) return;
+    openWrap(liveWrap);
+  }, [loaded, liveWrap && liveWrap.key]);
+
   // load / seed
   useEffect(() => {
     (async () => {
@@ -932,12 +951,21 @@ export default function App() {
 
       {/* CONTENT */}
       <main className="ml-main" key={tab}>
+        {liveWrap && (tab === "fixtures" || tab === "wrapped") && (
+          <button className="wrap-banner" onClick={() => openWrap(liveWrap)}>
+            <span className="wrap-banner-ic"><Sparkles size={22} /></span>
+            <span><b>{liveWrap.title}</b><span>{liveWrap.kind === "season" ? "Your season, the highlights reel. Tap to watch." : "Your year in pints, goals and away days. Tap to watch."}</span></span>
+          </button>
+        )}
+        {tab === "wrapped" && <WrapShelf periods={periods} onOpen={openWrap} shown={settings.wrapsShown || {}} />}
         {tab === "fixtures" && <FixturesView list={seasonFix} season={season} onOpen={(id) => { setDetailId(id); setMatchdayMode(false); }} onAdd={addFixture} />}
         {tab === "matchday" && <MatchdayView list={seasonFix} onOpen={(id) => { setDetailId(id); setMatchdayMode(true); }} />}
         {tab === "beer" && <BeerView list={seasonFix} season={season} onOpen={(id) => { setDetailId(id); setMatchdayMode(true); }} />}
         {tab === "stats" && <StatsView list={seasonFix} season={season} settings={settings} setSettings={setSettings} />}
         {tab === "wrapped" && <WrappedView list={seasonFix} season={season} settings={settings} setSettings={setSettings} inProgress={seasonInProgress} allFixtures={fixtures} />}
       </main>
+
+      {wrapOpen && <WrapPlayer wrap={wrapOpen} Badge={MsBadge} onClose={() => setWrapOpen(null)} />}
 
       {/* MILESTONE TOASTS */}
       <div className="toasts" aria-live="polite">
@@ -2707,6 +2735,290 @@ function MsTile({ m }) {
   );
 }
 
+/* ============================== WRAPS ==============================
+   A year wrap (every game dated in a calendar year) and a season wrap. Both build themselves
+   from the data whenever they're opened, so they're always up to date. A year unlocks at 1am on
+   1 Jan; a season at 1am the day after its last fixture. Each pops up once and keeps a banner for
+   3 days, then lives on as a replay on the Season tab. */
+const WRAP_WINDOW_DAYS = 3;
+const BRIDGE = [51.4817, -0.191];
+// Where away grounds are (roughly), for the miles slide. As the crow flies.
+const GROUNDS = [
+  [/arsenal/i, 51.5549, -0.1084, "Emirates"], [/villa/i, 52.5092, -1.8848, "Villa Park"], [/bournemouth/i, 50.7352, -1.8383, "Vitality"],
+  [/brentford/i, 51.4907, -0.2886, "Gtech"], [/brighton/i, 50.8616, -0.0837, "Amex"], [/burnley/i, 53.789, -2.2302, "Turf Moor"],
+  [/palace/i, 51.3983, -0.0855, "Selhurst Park"], [/everton/i, 53.4246, -3.0013, "Hill Dickinson"], [/fulham/i, 51.4749, -0.2217, "Craven Cottage"],
+  [/ipswich/i, 52.0545, 1.1447, "Portman Road"], [/leeds/i, 53.7778, -1.5722, "Elland Road"], [/leicester/i, 52.6204, -1.1422, "King Power"],
+  [/liverpool/i, 53.4308, -2.9608, "Anfield"], [/luton/i, 51.8843, -0.4316, "Kenilworth Road"], [/man city|manchester city/i, 53.4831, -2.2004, "Etihad"],
+  [/man utd|man united|manchester utd|manchester united/i, 53.4631, -2.2913, "Old Trafford"], [/newcastle/i, 54.9756, -1.6217, "St James' Park"],
+  [/forest|nottingham/i, 52.94, -1.1328, "City Ground"], [/sheffield utd|sheffield united/i, 53.3703, -1.4709, "Bramall Lane"],
+  [/sheffield wed/i, 53.4115, -1.5005, "Hillsborough"], [/southampton/i, 50.9058, -1.391, "St Mary's"], [/spurs|tottenham/i, 51.6043, -0.0664, "Spurs' place"],
+  [/west ham/i, 51.5386, -0.0166, "London Stadium"], [/wolves|wolverhampton/i, 52.5901, -2.1306, "Molineux"], [/sunderland/i, 54.9146, -1.3884, "Stadium of Light"],
+  [/coventry/i, 52.4481, -1.4956, "CBS Arena"], [/middlesbrough/i, 54.5781, -1.2169, "Riverside"], [/norwich/i, 52.6221, 1.3091, "Carrow Road"],
+  [/west brom/i, 52.509, -1.9639, "The Hawthorns"], [/watford/i, 51.6498, -0.4015, "Vicarage Road"], [/qpr|queens park/i, 51.5093, -0.2322, "Loftus Road"],
+  [/millwall/i, 51.4859, -0.0509, "The Den"], [/charlton/i, 51.4865, 0.0363, "The Valley"], [/wimbledon/i, 51.4314, -0.1868, "Plough Lane"],
+  [/hull/i, 53.7465, -0.368, "MKM"], [/stoke/i, 52.9884, -2.1754, "bet365"], [/swansea/i, 51.6428, -3.9351, "Swansea.com"], [/cardiff/i, 51.4728, -3.203, "Cardiff City Stadium"],
+  [/bristol city/i, 51.44, -2.6203, "Ashton Gate"], [/blackburn/i, 53.7286, -2.4893, "Ewood Park"], [/derby/i, 52.9148, -1.4472, "Pride Park"],
+  [/preston/i, 53.7722, -2.688, "Deepdale"], [/plymouth/i, 50.3882, -4.1508, "Home Park"], [/portsmouth/i, 50.7964, -1.0639, "Fratton Park"],
+  [/reading/i, 51.4222, -0.9828, "Madejski"], [/wigan/i, 53.5477, -2.6539, "Brick Community"], [/birmingham/i, 52.4757, -1.8682, "St Andrew's"],
+  [/oxford/i, 51.7164, -1.2081, "Kassam"], [/wrexham/i, 53.0521, -3.0042, "Racecourse"], [/barnsley/i, 53.5522, -1.4677, "Oakwell"],
+];
+const WEMBLEY = [51.556, -0.2796, "Wembley"];
+function groundFor(f) {
+  if (f.venue === "N") return /final|semi/i.test(`${f.opposition} ${f.round || ""}`) || f.competition === "FA Cup" ? WEMBLEY : null;
+  if (f.venue !== "A") return null;
+  const g = GROUNDS.find(([re]) => re.test(f.opposition || ""));
+  return g ? [g[1], g[2], g[3]] : null;
+}
+function milesBetween(a, b) {
+  const R = 3958.8, rad = (x) => (x * Math.PI) / 180;
+  const dLat = rad(b[0] - a[0]), dLon = rad(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function seasonLong(s) { const m = /^(\d\d)-(\d\d)$/.exec(s || ""); return m ? `20${m[1]}/${m[2]}` : s; }
+function addDaysD(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+
+// Every wrap there is or will be: years with a game seen, and seasons.
+function wrapPeriods(fixtures, now = new Date()) {
+  const seenF = fixtures.filter((f) => f.date && f.result && scannedIn(f));
+  const out = [];
+  const years = [...new Set(seenF.map((f) => Number(f.date.slice(0, 4))))].sort();
+  const thisYear = now.getFullYear();
+  if (!years.includes(thisYear) && fixtures.some((f) => f.date && f.date.startsWith(String(thisYear)))) years.push(thisYear);
+  years.forEach((y) => {
+    const unlockAt = new Date(y + 1, 0, 1, 1, 0, 0);
+    out.push({ key: `y${y}`, kind: "year", year: y, label: String(y), title: `${y} Wrapped`, unlockAt, windowEnd: addDaysD(unlockAt, WRAP_WINDOW_DAYS) });
+  });
+  const seasons = [...new Set(fixtures.map((f) => f.season).filter(Boolean))].sort();
+  seasons.forEach((s) => {
+    const L = fixtures.filter((f) => f.season === s && f.date);
+    if (!L.length) return;
+    if (!seenF.some((f) => f.season === s) && L.every((f) => f.date < `${thisYear - 1}`)) return;
+    const end = L.reduce((a, f) => (f.date > a ? f.date : a), "");
+    const [Y, M, D] = end.split("-").map(Number);
+    const unlockAt = new Date(Y, M - 1, D + 1, 1, 0, 0);
+    out.push({ key: `s${s}`, kind: "season", season: s, label: seasonLong(s), title: `${seasonLong(s)} Wrapped`, end, unlockAt, windowEnd: addDaysD(unlockAt, WRAP_WINDOW_DAYS) });
+  });
+  return out.map((p) => ({ ...p, unlocked: now >= p.unlockAt, inWindow: now >= p.unlockAt && now < p.windowEnd }))
+    .filter((p) => !p.unlocked || (p.kind === "year" ? seenF.some((f) => f.date.startsWith(String(p.year))) : seenF.some((f) => f.season === p.season)));
+}
+
+const SPEND_THINGS = [["return flights to Lisbon", 150], ["Chelsea home shirts", 85], ["weekends in Dublin", 400], ["PS5s", 480], ["nights at the Ritz", 750], ["tickets to Glastonbury", 375]];
+function buildWrap(period, fixtures, settings, photos = []) {
+  const inP = (f) => (period.kind === "year" ? (f.date || "").startsWith(String(period.year)) : f.season === period.season);
+  const list = fixtures.filter(inP).sort((a, b) => ((a.date || "") < (b.date || "") ? -1 : 1));
+  const seen = list.filter((f) => f.result && scannedIn(f));
+  const comp = seen.filter(countsToRecord);
+  const rec = (L) => { const r = { W: 0, D: 0, L: 0 }; L.forEach((f) => r[f.result] != null && r[f.result]++); return r; };
+  const record = rec(comp);
+  const pintsIn = (f) => fxBeers(f).reduce((a, b) => a + (b.qty || 0), 0);
+  const spendIn = (f) => fxBeers(f).reduce((a, b) => a + (b.price || 0) * (b.qty || 0), 0);
+  const beers = list.flatMap((f) => fxBeers(f).map((b) => ({ ...b, fx: f })));
+  const pints = beers.reduce((a, b) => a + (b.qty || 0), 0);
+  const spend = Math.round(beers.reduce((a, b) => a + (b.price || 0) * (b.qty || 0), 0));
+  const sc = (f) => parseScore(f.score);
+  const gf = comp.reduce((a, f) => a + ((sc(f) || [0])[0] || 0), 0);
+  const ga = comp.reduce((a, f) => a + ((sc(f) || [0, 0])[1] || 0), 0);
+  const key = (x) => String(x || "").trim();
+  const lower = (x) => key(x).toLowerCase();
+  const shortDate = (iso) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "");
+  const vs = (f) => `${f.venue === "A" ? "at " : f.venue === "N" ? "v " : "v "}${f.opposition}`;
+  const slides = [];
+  const add = (id, data) => slides.push({ id, ...data });
+
+  add("intro", { kind: period.kind, label: period.label, games: seen.length, first: seen[0] ? shortDate(seen[0].date) : "", last: seen.length ? shortDate(seen[seen.length - 1].date) : "" });
+
+  const homeN = seen.filter((f) => f.venue === "H").length, awayN = seen.filter((f) => f.venue === "A").length;
+  add("record", { games: seen.length, home: homeN, away: awayN, other: seen.length - homeN - awayN, ...record, winPct: comp.length ? Math.round((record.W / comp.length) * 100) : 0 });
+
+  if (period.kind === "season") {
+    add("homeaway", { home: rec(comp.filter((f) => f.venue === "H")), away: rec(comp.filter((f) => f.venue !== "H")) });
+  }
+
+  // goals + best result
+  const margin = (f) => { const p = sc(f); return p ? p[0] - p[1] : 0; };
+  const best = [...comp].filter((f) => f.result === "W").sort((a, b) => margin(b) - margin(a) || ((sc(b) || [0])[0] - (sc(a) || [0])[0]))[0];
+  const worst = [...comp].filter((f) => f.result === "L").sort((a, b) => margin(a) - margin(b))[0];
+  const goalsGame = [...comp].sort((a, b) => ((sc(b) || [0, 0])[0] + (sc(b) || [0, 0])[1]) - ((sc(a) || [0, 0])[0] + (sc(a) || [0, 0])[1]))[0];
+  if (comp.length) add("goals", { gf, ga, perGame: comp.length ? (gf / comp.length).toFixed(1) : "0", best: best ? { opp: vs(best), score: best.score, date: shortDate(best.date) } : null, mad: goalsGame && goalsGame !== best ? { opp: vs(goalsGame), score: goalsGame.score } : null });
+
+  if (period.kind === "season" && (worst || comp.some((f) => f.result === "L"))) {
+    const losses = {}; comp.filter((f) => f.result === "L").forEach((f) => { const n = key(f.opposition).replace(/\s*-.*$/, ""); losses[n] = (losses[n] || 0) + 1; });
+    const bogey = Object.entries(losses).sort((a, b) => b[1] - a[1])[0];
+    add("worst", { worst: worst ? { opp: vs(worst), score: worst.score, date: shortDate(worst.date) } : null, bogey: bogey && bogey[1] >= 2 ? { name: bogey[0], n: bogey[1] } : bogey ? { name: bogey[0], n: bogey[1], once: true } : null });
+  }
+
+  // pints
+  const byBeer = {};
+  beers.forEach((b) => { const n = key(b.name); if (!n) return; const k = n.toLowerCase(); byBeer[k] = { name: (byBeer[k] || {}).name || n, q: ((byBeer[k] || {}).q || 0) + (b.qty || 0), days: new Set([...(((byBeer[k] || {}).days) || []), b.fx.id]) }; });
+  const beerList = Object.values(byBeer).sort((a, b) => b.q - a.q);
+  const usual = beerList[0];
+  if (pints > 0) {
+    add("pints", { pints, usual: usual ? usual.name : null, usualQ: usual ? usual.q : 0, usualPct: usual ? Math.round((usual.q / pints) * 100) : 0, perGoal: gf ? (pints / gf).toFixed(1) : null, perGame: seen.length ? (pints / Math.max(1, seen.filter((f) => pintsIn(f) > 0).length)).toFixed(1) : null });
+  }
+  if (period.kind === "season" && pints > 0) {
+    const months = [];
+    list.forEach((f) => { if (!f.date) return; const m = f.date.slice(0, 7); let row = months.find((x) => x.m === m); if (!row) months.push((row = { m, q: 0 })); row.q += pintsIn(f); });
+    months.sort((a, b) => (a.m < b.m ? -1 : 1));
+    const top = months.reduce((a, x) => (x.q > a.q ? x : a), { q: -1 });
+    add("months", { months: months.map((x) => ({ l: new Date(x.m + "-15").toLocaleDateString("en-GB", { month: "short" }), q: x.q })), top: top.q > 0 ? new Date(top.m + "-15").toLocaleDateString("en-GB", { month: "long" }) : null, topQ: top.q });
+  }
+  if (spend > 0) {
+    const thing = SPEND_THINGS.map(([n, p]) => ({ n, p, x: spend / p })).filter((t) => t.x >= 1.5 && t.x <= 12).sort((a, b) => b.p - a.p)[0] || null;
+    const groundSpend = Math.round(beers.filter((b) => b.ground).reduce((a, b) => a + (b.price || 0) * (b.qty || 0), 0));
+    add("spend", { spend, perGame: seen.length ? Math.round(spend / Math.max(1, seen.filter((f) => spendIn(f) > 0).length)) : 0, thing: thing ? { n: thing.n, x: thing.x.toFixed(1) } : null, groundSpend });
+  }
+
+  // pubs
+  const pubVisits = {};
+  list.forEach((f) => {
+    const seenHere = new Set();
+    ((f.journal && f.journal.pubs) || []).forEach((p) => { const n = key(p.name); if (!n || seenHere.has(n.toLowerCase())) return; seenHere.add(n.toLowerCase());
+      const k = n.toLowerCase(); pubVisits[k] = { name: (pubVisits[k] || {}).name || n, v: ((pubVisits[k] || {}).v || 0) + 1, q: ((pubVisits[k] || {}).q || 0) + (p.beers || []).reduce((a, b) => a + (realBeer(b) ? (b.qty || 0) : 0), 0) }; });
+  });
+  const pubList = Object.values(pubVisits).sort((a, b) => b.v - a.v || b.q - a.q);
+  if (pubList.length) add("pub", { name: pubList[0].name, visits: pubList[0].v, pints: pubList[0].q, pubs: pubList.length });
+  if (period.kind === "season" && pubList.length >= 2) add("publeague", { rows: pubList.slice(0, 5).map((p) => ({ name: p.name, v: p.v, q: p.q })) });
+  if (period.kind === "season" && beerList.length >= 2) add("beerleague", { rows: beerList.slice(0, 5).map((b) => ({ name: b.name, q: b.q })), kinds: beerList.length });
+
+  if (period.kind === "season" && pints > 0) {
+    const priced = beers.filter((b) => b.price > 0);
+    const cheap = priced.reduce((a, b) => (!a || b.price < a.price ? b : a), null);
+    const dear = priced.reduce((a, b) => (!a || b.price > a.price ? b : a), null);
+    const session = [...list].sort((a, b) => pintsIn(b) - pintsIn(a))[0];
+    add("prices", {
+      cheap: cheap ? { price: cheap.price, pub: cheap.ground ? "inside the ground" : cheap.pub, beer: cheap.name } : null,
+      dear: dear ? { price: dear.price, pub: dear.ground ? `inside the ground ${dear.fx.venue === "H" ? "at the Bridge" : vs(dear.fx)}` : dear.pub, beer: dear.name } : null,
+      session: session && pintsIn(session) > 0 ? { q: pintsIn(session), opp: vs(session), result: session.result, score: session.score } : null,
+    });
+    // lucky charms: the pub you started in, and beers, on days with a result
+    const firstPub = (f) => { const p = ((f.journal && f.journal.pubs) || []).find((x) => key(x.name)); return p ? key(p.name) : null; };
+    const tally = {};
+    comp.forEach((f) => { const n = firstPub(f); if (!n) return; const k = n.toLowerCase(); tally[k] = tally[k] || { name: n, n: 0, w: 0 }; tally[k].n++; if (f.result === "W") tally[k].w++; });
+    const luckyPub = Object.values(tally).filter((t) => t.n >= 2).sort((a, b) => b.w / b.n - a.w / a.n || b.n - a.n)[0];
+    const bt = {};
+    comp.forEach((f) => { new Set(fxBeers(f).map((b) => lower(b.name)).filter(Boolean)).forEach((k) => { bt[k] = bt[k] || { name: (byBeer[k] || {}).name || k, n: 0, w: 0 }; bt[k].n++; if (f.result === "W") bt[k].w++; }); });
+    const luckyBeer = Object.values(bt).filter((t) => t.n >= 2 && t.name !== (usual && usual.name)).sort((a, b) => b.w / b.n - a.w / a.n || b.n - a.n)[0] || Object.values(bt).filter((t) => t.n >= 2).sort((a, b) => b.w / b.n - a.w / a.n)[0];
+    if (luckyPub || luckyBeer) add("lucky", { pub: luckyPub ? { name: luckyPub.name, w: luckyPub.w, n: luckyPub.n } : null, beer: luckyBeer ? { name: luckyBeer.name, w: luckyBeer.w, n: luckyBeer.n } : null });
+    // inside the ground
+    let run = 0, bestRun = 0; seen.forEach((f) => { run = (f.groundBeers || []).some((b) => (b.qty || 0) > 0) ? run + 1 : 0; bestRun = Math.max(bestRun, run); });
+    const gPints = beers.filter((b) => b.ground).reduce((a, b) => a + (b.qty || 0), 0);
+    const bridgeTab = Math.round(beers.filter((b) => b.ground && b.fx.venue === "H").reduce((a, b) => a + (b.price || 0) * (b.qty || 0), 0));
+    if (gPints) add("ground", { run: bestRun, games: seen.length, gPints, bridgeTab, every: bestRun === seen.length && seen.length >= 3 });
+  }
+
+  // away days on a map
+  if (period.kind === "season") {
+    const trips = seen.map((f) => ({ f, g: groundFor(f) })).filter((t) => t.g);
+    if (trips.length) {
+      const pts = trips.map((t) => ({ name: t.g[2], opp: key(t.f.opposition).replace(/\s*-.*$/, ""), lat: t.g[0], lon: t.g[1], mi: Math.round(milesBetween(BRIDGE, t.g)) }));
+      const uniq = pts.filter((p, i) => pts.findIndex((q) => q.name === p.name) === i);
+      const miles = Math.round(pts.reduce((a, p) => a + p.mi * 2, 0));
+      const far = uniq.reduce((a, p) => (p.mi > a.mi ? p : a), uniq[0]);
+      add("miles", { miles, trips: pts.length, grounds: uniq, far });
+    }
+  }
+
+  // calls
+  const preds = comp.filter((f) => f.prediction && parseScore(f.prediction));
+  if (preds.length >= 3) {
+    const called = preds.filter((f) => autoResult(f.prediction) === f.result).length;
+    const spot = preds.filter((f) => f.prediction.replace(/\s/g, "") === String(f.score || "").replace(/\s/g, "")).length;
+    const avgP = preds.reduce((a, f) => a + parseScore(f.prediction)[0], 0) / preds.length;
+    const avgA = preds.reduce((a, f) => a + ((sc(f) || [0])[0] || 0), 0) / preds.length;
+    const avgPA = preds.reduce((a, f) => a + parseScore(f.prediction)[1], 0) / preds.length;
+    const avgAA = preds.reduce((a, f) => a + ((sc(f) || [0, 0])[1] || 0), 0) / preds.length;
+    const lean = (avgP - avgPA) - (avgA - avgAA);
+    const ego = lean >= 0.6 ? ["The Eternal Optimist", "Blue-tinted glasses, permanently on."] : lean <= -0.6 ? ["The Doom Merchant", "Expecting the worst, every single week."] : called / preds.length >= 0.6 ? ["The Oracle", "Mystic Meg in a bucket hat."] : ["The Fence Sitter", "Not too high, not too low. Very diplomatic."];
+    add("calls", { n: preds.length, called, pct: Math.round((called / preds.length) * 100), spot, avgP: avgP.toFixed(1), avgA: avgA.toFixed(1), ego: ego[0], egoLine: ego[1] });
+  }
+
+  if (period.kind === "season") {
+    const ta = comp.filter((f) => f.venue === "H" && f.turnedAround === true);
+    if (ta.length) add("turned", { n: ta.length, ...rec(ta), teams: [...new Set(ta.map((f) => key(f.opposition)))].slice(0, 4) });
+    const lpEarned = list.reduce((a, f) => a + (earnsLP(f) ? (f.lps || 0) : 0), 0);
+    const lpBase = ((settings.lpStart || {})[period.season] || 0) + (((settings.cupScheme || {})[period.season]) ? 10 : 0);
+    const batch1 = list.filter((f) => isLoyaltySale(f) && hasCutoff(f) && (f.attending === "going" || f.attending === "went") && !f.noLP).filter((f) => {
+      const pts = f.lpAtSale != null && f.lpAtSale !== "" ? Number(f.lpAtSale) : pointsBefore(list, f.saleDate || awaySaleDate(f) || f.date, lpBase);
+      return pts >= Number(f.lpRequired);
+    }).map((f) => key(f.opposition));
+    const transfers = list.filter(isTransfer).length;
+    if (lpEarned || batch1.length || transfers) add("tickets", { lpEarned, lpTotal: lpBase + lpEarned, batch1, transfers, limit: TRANSFER_LIMIT, seat: list.filter(seatUsed).length });
+    // company
+    const mates = {};
+    const addM = (s, id) => String(s || "").split(",").map(key).filter(Boolean).forEach((m) => { mates[m.toLowerCase()] = mates[m.toLowerCase()] || { name: m, days: new Set() }; mates[m.toLowerCase()].days.add(id); });
+    seen.forEach((f) => { const j = f.journal || {}; if (j.solo === false) addM(j.withWho, f.id); (j.pubs || []).forEach((p) => p.solo === false && addM(p.withWho, f.id)); });
+    const solo = seen.filter((f) => f.journal && f.journal.solo === true).length;
+    const withO = seen.filter((f) => f.journal && f.journal.solo === false).length;
+    const top = Object.values(mates).sort((a, b) => b.days.size - a.days.size)[0];
+    if (solo || withO || top) add("company", { solo, withO, top: top ? { name: top.name, n: top.days.size } : null, mates: Object.keys(mates).length });
+  }
+
+  // best day (+ worst day out, the one that got away)
+  const rated = seen.filter((f) => f.rating != null && f.rating !== "");
+  const bestDay = [...rated].sort((a, b) => b.rating - a.rating || pintsIn(b) - pintsIn(a))[0];
+  if (bestDay) add("bestday", { opp: vs(bestDay), date: shortDate(bestDay.date), rating: bestDay.rating, score: bestDay.score, result: bestDay.result, title: key((bestDay.journal || {}).title), pints: pintsIn(bestDay) });
+  const worstDay = [...rated].sort((a, b) => a.rating - b.rating || spendIn(b) - spendIn(a))[0];
+  const missed = list.filter((f) => f.result === "W" && !scannedIn(f) && countsToRecord(f) && ["none", "unsure", "cant"].includes(f.attending)).sort((a, b) => margin(b) - margin(a))[0];
+  if ((worstDay && worstDay !== bestDay && worstDay.rating <= 5) || (missed && margin(missed) >= 2)) {
+    add("cheeky", {
+      worst: worstDay && worstDay !== bestDay && worstDay.rating <= 5 ? { opp: vs(worstDay), rating: worstDay.rating, spend: Math.round(spendIn(worstDay)), pints: pintsIn(worstDay), score: worstDay.score } : null,
+      missed: missed && margin(missed) >= 2 ? { opp: vs(missed), score: missed.score, date: shortDate(missed.date) } : null,
+    });
+  }
+  if (period.kind === "season") {
+    const heads = [...rated].filter((f) => key((f.journal || {}).title)).sort((a, b) => b.rating - a.rating).slice(0, 4).map((f) => ({ title: key(f.journal.title), opp: vs(f), rating: f.rating }));
+    if (heads.length >= 2) add("headlines", { rows: heads });
+  }
+
+  // photos
+  const pics = (photos || []).filter((p) => p && p.dataUrl && (period.kind === "season" ? p.season === period.season : new Date(p.ts).getFullYear() === period.year));
+  if (pics.length) add("photos", { pics: pics.slice(-6).map((p) => p.dataUrl), n: pics.length });
+
+  // badges
+  const msSeason = period.kind === "season" ? period.season : (list.filter((f) => f.season).slice(-1)[0] || {}).season;
+  if (msSeason) {
+    const base = ((settings.lpStart || {})[msSeason] || 0) + (((settings.cupScheme || {})[msSeason]) ? 10 : 0);
+    const ms = seasonMilestones(fixtures.filter((f) => f.season === msSeason), fixtures, msSeason, base);
+    const earned = ms.filter((m) => m.d);
+    if (earned.length) add("badges", { earned: earned.map(({ k, l, b, sh }) => ({ k, l, b, sh, d: true })), total: ms.length, season: seasonLong(msSeason), soFar: period.kind === "year" });
+  }
+
+  // vs last season
+  if (period.kind === "season") {
+    const seasons = [...new Set(fixtures.map((f) => f.season))].sort();
+    const prev = seasons[seasons.indexOf(period.season) - 1];
+    if (prev) {
+      const pl = fixtures.filter((f) => f.season === prev);
+      const pSeen = pl.filter((f) => f.result && scannedIn(f));
+      const pPints = pl.reduce((a, f) => a + pintsIn(f), 0);
+      const pGoals = pSeen.filter(countsToRecord).reduce((a, f) => a + ((sc(f) || [0])[0] || 0), 0);
+      if (pSeen.length) add("vslast", { prev: seasonLong(prev), rows: [["Games", pSeen.length, seen.length], ["Pints", pPints, pints], ["Goals seen", pGoals, gf], ["Wins", pSeen.filter((f) => f.result === "W" && countsToRecord(f)).length, record.W]] });
+    }
+  }
+
+  // persona: who you were this season, worked out from the numbers
+  const gPintGames = seen.filter((f) => (f.groundBeers || []).some((b) => (b.qty || 0) > 0)).length;
+  const soloN = seen.filter((f) => f.journal && f.journal.solo === true).length;
+  const callsS = slides.find((s) => s.id === "calls");
+  const crawls = list.filter((f) => new Set(((f.journal && f.journal.pubs) || []).map((p) => lower(p.name)).filter(Boolean)).size >= 3).length;
+  const n = Math.max(1, seen.length);
+  const traits = [
+    ["The Concourse Loyalist", "Never missed a pint inside the ground. The bar staff know your face.", seen.length >= 3 ? gPintGames / n : 0],
+    ["The Creature of Habit", `${usual ? usual.name : "Same pint"}, same pub, same seat. Why fix what isn't broken?`, usual && pints >= 10 ? (usual.q / pints) * 0.9 : 0],
+    ["The Pub Hopper", "Never one pub when three will do.", crawls / n * 2.2 + (pubList.length / n) * 0.3],
+    ["The Road Warrior", "Motorway services connoisseur. Home is wherever the away end is.", (awayN / n) * 1.8],
+    ["The Lone Wolf", "Headphones in, pint in hand, nobody to answer to.", (soloN / n) * 0.95],
+    ["The Oracle", "Called it. Called it again. Insufferable about it.", callsS && callsS.n >= 6 ? (callsS.pct / 100) * 1.1 : 0],
+    ["The Eternal Optimist", "Predicted a thrashing every week. Occasionally right.", callsS && callsS.ego === "The Eternal Optimist" ? 0.85 : 0],
+    ["The Ever-Present", "If there's a game, you're at it.", list.filter((f) => f.venue === "H" && f.result && countsToRecord(f)).length >= 3 && list.filter((f) => f.venue === "H" && f.result && countsToRecord(f)).every(scannedIn) ? 0.88 : 0],
+  ].sort((a, b) => b[2] - a[2]);
+  if (seen.length) add("persona", { name: traits[0][0], line: traits[0][1], also: traits.slice(1, 3).filter((t) => t[2] > 0.3).map((t) => t[0]) });
+
+  add("outro", { label: period.label, kind: period.kind, games: seen.length, pints, gf, W: record.W, D: record.D, L: record.L, pubs: pubList.length, miles: (slides.find((s) => s.id === "miles") || {}).miles || 0, persona: (slides.find((s) => s.id === "persona") || {}).name || null });
+  return { key: period.key, kind: period.kind, label: period.label, title: period.title, slides };
+}
+
 function SeasonSoFar({ list, allFixtures, season, lpBase = 0 }) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const todayISO = today.toISOString().slice(0, 10);
@@ -2822,6 +3134,31 @@ function SeasonSoFar({ list, allFixtures, season, lpBase = 0 }) {
         <div className="ssf-pace">{pace.diff === 0 ? `Bang on last season's pace at this stage.` : `${Math.abs(pace.diff)} ${pace.diff > 0 ? "more" : "fewer"} pints than this time in ${pace.prevKey}.`}</div>
       )}
     </div>
+  );
+}
+
+// Every wrap, newest first: ones you can replay, and the next ones still to unlock.
+function WrapShelf({ periods, onOpen, shown }) {
+  if (!periods.length) return null;
+  const open = periods.filter((p) => p.unlocked).sort((a, b) => b.unlockAt - a.unlockAt);
+  const locked = periods.filter((p) => !p.unlocked).sort((a, b) => a.unlockAt - b.unlockAt).slice(0, 2);
+  const when = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return (
+    <section className="wrap-list">
+      <div className="wrap-list-h">Wrapped</div>
+      <div className="wrap-chips">
+        {locked.map((p) => (
+          <div key={p.key} className={`wrap-chip locked ${p.kind}`} aria-label={`${p.title}, unlocks ${when(p.unlockAt)}`}>
+            <span>{p.kind === "season" ? "Season" : "Year"}</span><b>{p.label}</b><span>Unlocks {p.kind === "year" ? "1 Jan, 1am" : `${when(p.unlockAt)}, 1am`}</span>
+          </div>
+        ))}
+        {open.map((p) => (
+          <button key={p.key} className={`wrap-chip ${p.kind} ${p.inWindow && !shown[p.key] ? "new" : ""}`} onClick={() => onOpen(p)}>
+            <span>{p.kind === "season" ? "Season" : "Year"}</span><b>{p.label}</b><span>Watch ▶</span>
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }
 
