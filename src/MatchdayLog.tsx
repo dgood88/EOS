@@ -2822,7 +2822,7 @@ function buildWrap(period, fixtures, settings, photos = []) {
   const inP = (f) => (period.kind === "year" ? (f.date || "").startsWith(String(period.year)) : f.season === period.season);
   const list = fixtures.filter(inP).sort((a, b) => ((a.date || "") < (b.date || "") ? -1 : 1));
   const seen = list.filter((f) => f.result && scannedIn(f));
-  const comp = seen.filter(countsToRecord);
+  const comp = seen;   // wraps count friendlies in the record too (Dom, 2 Jan)
   const rec = (L) => { const r = { W: 0, D: 0, L: 0 }; L.forEach((f) => r[f.result] != null && r[f.result]++); return r; };
   const record = rec(comp);
   const pintsIn = (f) => fxBeers(f).reduce((a, b) => a + (b.qty || 0), 0);

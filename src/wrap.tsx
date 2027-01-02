@@ -72,7 +72,6 @@ const SLIDES = {
           </div>
         ))}
       </div>
-      {s.friendlies > 0 && <div className="wx-note wx-in" style={D(6)}>The record leaves out {s.friendlyName ? `the ${s.friendlyName} friendly` : `${s.friendlies} friendlies`}.</div>}
       <div className="wx-foot wx-in" style={D(7)}>{s.winPct >= 60 ? `Won ${s.winPct}% of the games you saw. Lucky charm.` : s.winPct >= 40 ? `Won ${s.winPct}%. Not bad, not vintage.` : `Won ${s.winPct}%. You've earned a medal just for turning up.`}</div>
     </div>
   ),
