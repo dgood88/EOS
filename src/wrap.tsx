@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { X, Share2, Pause, RotateCcw, Download } from "lucide-react";
 import { toBlob, getFontEmbedCSS } from "html-to-image";
+import { SlideArt, Ambient } from "./wrap-art";
 import "./wrap.css";
 
 /* ============================================================
@@ -47,8 +48,8 @@ function Kicker({ children, d = 0 }) { return <div className="wx-kick wx-in" sty
 
 /* ---------------- slides ---------------- */
 const SLIDES = {
-  intro: ({ s, wrap }) => (
-    <div className="wx-c wx-center">
+  intro: ({ art, s, wrap }) => (
+    <div className="wx-c wx-center">{art}
       <div className="wx-beams" aria-hidden><i /><i /></div>
       <div className="wx-intro-year wx-in" style={D(0)}>{s.label}</div>
       <div className="wx-intro-word wx-in" style={D(1)}>Wrapped</div>
@@ -60,8 +61,8 @@ const SLIDES = {
     </div>
   ),
 
-  record: ({ s, still }) => (
-    <div className="wx-c">
+  record: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>You were there for</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.games} still={still} /></div>
       <div className="wx-sub wx-in" style={D(2)}>games · {s.home} home · {s.away} away{s.wembley ? ` · ${s.wembley} at Wembley` : ""}{s.other ? ` · ${s.other} elsewhere` : ""}</div>
@@ -76,7 +77,7 @@ const SLIDES = {
     </div>
   ),
 
-  homeaway: ({ s }) => {
+  homeaway: ({ art, s }) => {
     const Row = ({ t, r, d }) => {
       const n = r.W + r.D + r.L || 1;
       return (
@@ -92,7 +93,7 @@ const SLIDES = {
     };
     const hp = s.home.W / Math.max(1, s.home.W + s.home.D + s.home.L), ap = s.away.W / Math.max(1, s.away.W + s.away.D + s.away.L);
     return (
-      <div className="wx-c">
+      <div className="wx-c">{art}
         <Kicker>Home and away</Kicker>
         <h2 className="wx-h wx-in" style={D(1)}>{hp > ap + 0.15 ? "Fortress Bridge." : ap > hp + 0.15 ? "Better on the road." : "Same team, any postcode."}</h2>
         <Row t="At the Bridge" r={s.home} d={2} />
@@ -101,8 +102,8 @@ const SLIDES = {
     );
   },
 
-  goals: ({ s, still }) => (
-    <div className="wx-c">
+  goals: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <div className="wx-net" aria-hidden />
       <Kicker>Chelsea goals you saw</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.gf} still={still} /></div>
@@ -118,8 +119,8 @@ const SLIDES = {
     </div>
   ),
 
-  worst: ({ s }) => (
-    <div className="wx-c">
+  worst: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>We don't talk about</Kicker>
       {s.worst && (
         <div className="wx-card dark wx-in" style={D(1)}>
@@ -138,7 +139,7 @@ const SLIDES = {
     </div>
   ),
 
-  pints: ({ s, still }) => (
+  pints: ({ art, s, still }) => (
     <div className="wx-c wx-pints">
       <Kicker>Pints logged</Kicker>
       <div className="wx-pint-row">
@@ -159,10 +160,10 @@ const SLIDES = {
     </div>
   ),
 
-  months: ({ s }) => {
+  months: ({ art, s }) => {
     const max = Math.max(1, ...s.months.map((m) => m.q));
     return (
-      <div className="wx-c">
+      <div className="wx-c">{art}
         <Kicker>Pints by month</Kicker>
         <h2 className="wx-h wx-in" style={D(1)}>{s.top ? `${s.top} was a big one.` : "Steady as she goes."}</h2>
         <div className="wx-bars">
@@ -178,8 +179,8 @@ const SLIDES = {
     );
   },
 
-  spend: ({ s, still }) => (
-    <div className="wx-c">
+  spend: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>Spent on pints</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.spend} still={still} pre="£" dur={1600} /></div>
       <div className="wx-sub wx-in" style={D(2)}>about £{s.perGame} a matchday</div>
@@ -188,8 +189,8 @@ const SLIDES = {
     </div>
   ),
 
-  pub: ({ s, still }) => (
-    <div className="wx-c">
+  pub: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>Your top pub</Kicker>
       <h2 className="wx-pubname wx-in" style={D(1)}>{s.name}</h2>
       <div className="wx-stats2">
@@ -200,11 +201,11 @@ const SLIDES = {
     </div>
   ),
 
-  publeague: ({ s }) => <League title="The pub league" sub="Visits · pints" rows={s.rows.map((r) => [r.name, `${r.v} · ${r.q}`])} />,
-  beerleague: ({ s }) => <League title="The pint league" sub={`${s.kinds} different pints`} rows={s.rows.map((r) => [r.name, `${r.q}`])} />,
+  publeague: ({ art, s }) => <League title="The pub league" sub="Visits · pints" rows={s.rows.map((r) => [r.name, `${r.v} · ${r.q}`])} />,
+  beerleague: ({ art, s }) => <League title="The pint league" sub={`${s.kinds} different pints`} rows={s.rows.map((r) => [r.name, `${r.q}`])} />,
 
-  prices: ({ s }) => (
-    <div className="wx-c">
+  prices: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>The bar bill extremes</Kicker>
       {s.cheap && <div className="wx-card good wx-in" style={D(1)}><span className="wx-card-k">Cheapest pint</span><b className="wx-big">£{s.cheap.price.toFixed(2)}</b><span>{s.cheap.beer} · {s.cheap.pub}</span></div>}
       {s.dear && <div className="wx-card bad wx-in" style={D(3)}><span className="wx-card-k">Daylight robbery</span><b className="wx-big">£{s.dear.price.toFixed(2)}</b><span>{s.dear.beer} · {s.dear.pub}</span></div>}
@@ -212,8 +213,8 @@ const SLIDES = {
     </div>
   ),
 
-  lucky: ({ s }) => (
-    <div className="wx-c">
+  lucky: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>Lucky charms</Kicker>
       <h2 className="wx-h wx-in" style={D(1)}>Superstition, backed by data.</h2>
       {s.pub && <div className="wx-card wx-in" style={D(2)}><span className="wx-card-k">Start the day here</span><b className="wx-big">{s.pub.name}</b><span>Won {s.pub.w} of {s.pub.n} when it was your first stop</span></div>}
@@ -221,8 +222,8 @@ const SLIDES = {
     </div>
   ),
 
-  ground: ({ s, still }) => (
-    <div className="wx-c">
+  ground: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>Inside the ground</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.gPints} still={still} /></div>
       <div className="wx-sub wx-in" style={D(2)}>pints on the concourse</div>
@@ -235,10 +236,10 @@ const SLIDES = {
     </div>
   ),
 
-  miles: ({ s, still }) => <MilesMap s={s} still={still} />,
+  miles: ({ art, s, still }) => <MilesMap s={s} still={still} />,
 
-  calls: ({ s, still }) => (
-    <div className="wx-c">
+  calls: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>Your predictions</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.pct} still={still} suf="%" /></div>
       <div className="wx-sub wx-in" style={D(2)}>results called · {s.called} of {s.n}{s.spot ? ` · ${s.spot} spot on` : ""}</div>
@@ -251,8 +252,8 @@ const SLIDES = {
     </div>
   ),
 
-  turned: ({ s }) => (
-    <div className="wx-c">
+  turned: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>Turned us around</Kicker>
       <h2 className="wx-h wx-in" style={D(1)}>{s.n} time{s.n === 1 ? "" : "s"} they made us attack the Matthew Harding first.</h2>
       <div className="wx-flips">
@@ -264,8 +265,8 @@ const SLIDES = {
     </div>
   ),
 
-  tickets: ({ s, still }) => (
-    <div className="wx-c">
+  tickets: ({ art, s, still }) => (
+    <div className="wx-c">{art}
       <Kicker>Tickets & loyalty</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.lpEarned} still={still} /></div>
       <div className="wx-sub wx-in" style={D(2)}>loyalty points earned · {s.lpTotal} in the bank</div>
@@ -274,8 +275,8 @@ const SLIDES = {
     </div>
   ),
 
-  company: ({ s }) => (
-    <div className="wx-c">
+  company: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>Who you went with</Kicker>
       <div className="wx-stats2">
         <div className="wx-in" style={D(1)}><b>{s.solo}</b><span>solo days</span></div>
@@ -286,8 +287,8 @@ const SLIDES = {
     </div>
   ),
 
-  bestday: ({ s }) => (
-    <div className="wx-c">
+  bestday: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>Your best day</Kicker>
       <div className="wx-rating wx-in" style={D(1)}>{s.rating}<span>/10</span></div>
       {s.title && <h2 className="wx-h wx-quote wx-in" style={D(2)}>“{s.title}”</h2>}
@@ -295,16 +296,16 @@ const SLIDES = {
     </div>
   ),
 
-  cheeky: ({ s }) => (
-    <div className="wx-c">
+  cheeky: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>And the low points</Kicker>
       {s.worst && <div className="wx-card dark wx-in" style={D(1)}><span className="wx-card-k">Worst day out</span><b className="wx-big">{s.worst.rating}/10 {s.worst.opp}</b><span>{s.worst.spend ? `£${s.worst.spend} on ${s.worst.pints} pints to watch that. ` : ""}Character building.</span></div>}
       {s.missed && <div className="wx-card wx-in" style={D(3)}><span className="wx-card-k">The one that got away</span><b className="wx-big">{s.missed.score} {s.missed.opp}</b><span>You weren't there. Obviously.</span></div>}
     </div>
   ),
 
-  headlines: ({ s }) => (
-    <div className="wx-c">
+  headlines: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>The season in headlines</Kicker>
       <div className="wx-heads">
         {s.rows.map((r, i) => (
@@ -316,8 +317,8 @@ const SLIDES = {
     </div>
   ),
 
-  photos: ({ s }) => (
-    <div className="wx-c">
+  photos: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>The camera roll</Kicker>
       <div className={`wx-photos n${Math.min(6, s.pics.length)}`}>
         {s.pics.map((src, i) => <img key={i} src={src} alt="" className="wx-in" style={{ ...D(1 + i * 0.6), "--r": `${((i * 37) % 9) - 4}deg` }} />)}
@@ -326,8 +327,8 @@ const SLIDES = {
     </div>
   ),
 
-  badges: ({ s, Badge }) => (
-    <div className="wx-c">
+  badges: ({ art, s, Badge }) => (
+    <div className="wx-c">{art}
       <Kicker>Badges earned</Kicker>
       <h2 className="wx-h wx-in" style={D(1)}>{s.earned.length} of {s.total}{s.soFar ? ` so far in ${s.season}` : ""}</h2>
       <div className="wx-badges">
@@ -337,8 +338,8 @@ const SLIDES = {
     </div>
   ),
 
-  vslast: ({ s }) => (
-    <div className="wx-c">
+  vslast: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>Versus {s.prev}</Kicker>
       <div className="wx-vs">
         {s.rows.map(([l, a, b], i) => (
@@ -350,8 +351,8 @@ const SLIDES = {
     </div>
   ),
 
-  persona: ({ s }) => (
-    <div className="wx-c wx-center">
+  persona: ({ art, s }) => (
+    <div className="wx-c wx-center">{art}
       <div className="wx-shine" aria-hidden />
       <Kicker>Your matchday persona</Kicker>
       <h2 className="wx-persona wx-in" style={D(1)}>{s.name}</h2>
@@ -360,8 +361,8 @@ const SLIDES = {
     </div>
   ),
 
-  outro: ({ s }) => (
-    <div className="wx-c">
+  outro: ({ art, s }) => (
+    <div className="wx-c">{art}
       <Kicker>{s.label} in a nutshell</Kicker>
       <div className="wx-grid">
         {[["Games", s.games], ["Record", `${s.W}-${s.D}-${s.L}`], ["Goals seen", s.gf], ["Pints", s.pints], ["Pubs", s.pubs], s.miles ? ["Away miles", s.miles.toLocaleString("en-GB")] : null].filter(Boolean).map(([l, v], i) => (
@@ -432,6 +433,7 @@ function MilesMap({ s, still }) {
             <g key={g.name} style={D(3 + i * 0.5)}>
               <line x1={home[0]} y1={home[1]} x2={x} y2={y} className="wx-route" style={{ "--len": len, ...D(3 + i * 0.5) }} />
               <circle cx={x} cy={y} r="4.5" className="wx-dot wx-pop" style={D(4 + i * 0.5)} />
+              {g.name === s.far.name && <circle cx={home[0]} cy={home[1]} r="4" className="wx-trav" style={{ "--dx": `${x - home[0]}px`, "--dy": `${y - home[1]}px` }} />}
               <text x={x + (x > W * 0.6 ? -7 : 7)} y={y + 4} textAnchor={x > W * 0.6 ? "end" : "start"} className="wx-map-l wx-in" style={D(4.5 + i * 0.5)}>{g.opp}</text>
             </g>
           );
@@ -457,7 +459,8 @@ function Slide({ s, wrap, still, Badge, className = "" }) {
   return (
     <div className={`wx-slide th-${THEME[s.id] || "night"} ${still ? "still" : ""} ${className}`}>
       <div className="wx-bg" aria-hidden />
-      <Comp s={s} wrap={wrap} still={still} Badge={Badge} />
+      <Ambient id={s.id} />
+      <Comp s={s} wrap={wrap} still={still} Badge={Badge} art={<SlideArt id={s.id} s={s} />} />
       <Brand wrap={wrap} />
     </div>
   );
