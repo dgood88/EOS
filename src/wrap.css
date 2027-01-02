@@ -237,3 +237,5 @@
   .wx-root .wx-stage .wx-c{padding-top:64px;padding-bottom:110px;}
   .wx-root .wx-stage .wx-bars{height:190px;}
 }
+
+.wx-note{margin-top:12px;font-size:13px;font-weight:600;color:rgba(255,255,255,.66);}

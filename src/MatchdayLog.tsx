@@ -270,6 +270,13 @@ function earnsLP(f) {
 function seatUsed(f) { return f.competition === "Premier League" && f.venue === "H" && (f.attending === "went" || f.attending === "sourced"); }
 // Friendlies are excluded from result-based stats — the result doesn't matter.
 function countsToRecord(f) { return f.competition !== "Friendly"; }
+// FA Cup semis and finals, and League Cup finals, are at Wembley.
+function isWembleyRound(f) {
+  const t = String(f.opposition || "");
+  if (f.competition === "FA Cup") return /semi|final/i.test(t) && !/quarter|1\/4/i.test(t);
+  if (f.competition === "League Cup") return /final/i.test(t) && !/semi/i.test(t);
+  return false;
+}
 function ensureFields(f) {
   if (f && f.groundBeers && "allocation" in f && "prediction" in f && "saleDate" in f) return f;
   return { ...f, groundBeers: (f && f.groundBeers) || [], allocation: f && f.allocation != null ? f.allocation : null, prediction: f && f.prediction != null ? f.prediction : "", saleDate: f && f.saleDate != null ? f.saleDate : "" };
@@ -724,6 +731,13 @@ export default function App() {
         // one-off: tracking "turned us around" starts with Spurs at home on 24 Oct 2026, who did.
         // 5 Dec 2026: games where the points were zeroed by hand because the ticket didn't
         // earn any (Brentford away, home end) now keep the game's worth and are marked noLP.
+        // 2 Jan 2027: Wembley semis and finals imported as away games (e.g. "City - Cup Final")
+        // become neutral, so they stop counting as away grounds and show as Wembley days.
+        if (!st.wembleyFix1) {
+          fx = fx.map((f) => (f.venue === "A" && isWembleyRound(f) ? { ...f, venue: "N" } : f));
+          st = { ...st, wembleyFix1: true };
+          changed = true;
+        }
         if (!st.noLP2627) {
           fx = fx.map((f) => {
             if (f.season !== "26-27" || f.venue !== "A" || f.lps !== 0 || f.noLP != null) return f;
@@ -765,7 +779,7 @@ export default function App() {
           lpTargets: {}, title: "EVERY OTHER SATURDAY", seedVersion: SEED_VERSION,
           lpStart: { "24-25": 47, "25-26": 47, "26-27": 0 },
           stCost: { "24-25": 810, "25-26": 880, "26-27": 880 },
-          batch1: {}, seasonPerf: { ...DEFAULT_PERF }, compFix1: true, lpScan2627: true, lpPolicy2627: true, tvPatch2627: true, groundSeed1: true, unsure2627: true, noLP2627: true,
+          batch1: {}, seasonPerf: { ...DEFAULT_PERF }, compFix1: true, lpScan2627: true, lpPolicy2627: true, tvPatch2627: true, groundSeed1: true, unsure2627: true, noLP2627: true, wembleyFix1: true,
           regularPubs: DEFAULT_PUBS, regularMates: DEFAULT_MATES,
           regularBeers: DEFAULT_BEERS, regularGroundBeers: DEFAULT_GROUND_BEERS,
         };
@@ -2764,7 +2778,7 @@ const GROUNDS = [
 ];
 const WEMBLEY = [51.556, -0.2796, "Wembley"];
 function groundFor(f) {
-  if (f.venue === "N") return /final|semi/i.test(`${f.opposition} ${f.round || ""}`) || f.competition === "FA Cup" ? WEMBLEY : null;
+  if (f.venue === "N") return isWembleyRound(f) || (f.competition === "FA Cup" && Number((f.date || "").slice(5, 7)) >= 4 && Number((f.date || "").slice(5, 7)) <= 5) ? WEMBLEY : null;
   if (f.venue !== "A") return null;
   const g = GROUNDS.find(([re]) => re.test(f.opposition || ""));
   return g ? [g[1], g[2], g[3]] : null;
@@ -2829,7 +2843,10 @@ function buildWrap(period, fixtures, settings, photos = []) {
   add("intro", { kind: period.kind, label: period.label, games: seen.length, first: seen[0] ? shortDate(seen[0].date) : "", last: seen.length ? shortDate(seen[seen.length - 1].date) : "" });
 
   const homeN = seen.filter((f) => f.venue === "H").length, awayN = seen.filter((f) => f.venue === "A").length;
-  add("record", { games: seen.length, home: homeN, away: awayN, other: seen.length - homeN - awayN, ...record, winPct: comp.length ? Math.round((record.W / comp.length) * 100) : 0 });
+  const wembleyN = seen.filter((f) => f.venue === "N" && groundFor(f) === WEMBLEY).length;
+  const friendlies = seen.filter((f) => !countsToRecord(f));
+  add("record", { games: seen.length, home: homeN, away: awayN, wembley: wembleyN, other: seen.length - homeN - awayN - wembleyN, ...record, winPct: comp.length ? Math.round((record.W / comp.length) * 100) : 0,
+    friendlies: friendlies.length, friendlyName: friendlies.length === 1 ? key(friendlies[0].opposition) : null });
 
   if (period.kind === "season") {
     add("homeaway", { home: rec(comp.filter((f) => f.venue === "H")), away: rec(comp.filter((f) => f.venue !== "H")) });

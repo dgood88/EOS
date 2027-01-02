@@ -64,7 +64,7 @@ const SLIDES = {
     <div className="wx-c">
       <Kicker>You were there for</Kicker>
       <div className="wx-huge wx-in" style={D(1)}><Num v={s.games} still={still} /></div>
-      <div className="wx-sub wx-in" style={D(2)}>games · {s.home} home · {s.away} away{s.other ? ` · ${s.other} elsewhere` : ""}</div>
+      <div className="wx-sub wx-in" style={D(2)}>games · {s.home} home · {s.away} away{s.wembley ? ` · ${s.wembley} at Wembley` : ""}{s.other ? ` · ${s.other} elsewhere` : ""}</div>
       <div className="wx-flips">
         {[["W", "Won", s.W], ["D", "Drew", s.D], ["L", "Lost", s.L]].map(([k, l, n], i) => (
           <div key={k} className={`wx-flip wx-flip-${k}`} style={D(3 + i)}>
@@ -72,6 +72,7 @@ const SLIDES = {
           </div>
         ))}
       </div>
+      {s.friendlies > 0 && <div className="wx-note wx-in" style={D(6)}>The record leaves out {s.friendlyName ? `the ${s.friendlyName} friendly` : `${s.friendlies} friendlies`}.</div>}
       <div className="wx-foot wx-in" style={D(7)}>{s.winPct >= 60 ? `Won ${s.winPct}% of the games you saw. Lucky charm.` : s.winPct >= 40 ? `Won ${s.winPct}%. Not bad, not vintage.` : `Won ${s.winPct}%. You've earned a medal just for turning up.`}</div>
     </div>
   ),
